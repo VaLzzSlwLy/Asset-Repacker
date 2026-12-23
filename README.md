@@ -1,80 +1,84 @@
 # Asset Repacker
 
-Editor asset Unity berbasis Python (Tkinter + UnityPy). Lihat, edit, import, dan export isi file `.assets` / `.bundle` langsung dari satu aplikasi, lengkap dengan preview 3D.
+**English** | [Bahasa Indonesia](README.id.md)
 
-## Fitur
+A Unity asset editor written in Python (Tkinter + UnityPy). View, edit, import and export the contents of `.assets` / `.bundle` files in one app, with a built-in 3D preview.
 
-**File**
-- Buka banyak file sekaligus dalam bentuk tab, atau satu folder penuh
+> The interface is available in Indonesian (default) and English. Switch it from the **Language / Bahasa** menu, then restart the app.
+
+## Features
+
+**Files**
+- Open several files at once in tabs, or a whole folder
 - Drag & drop
-- Kelola dependency antar file dan buka dependency yang belum terbuka
-- Backup `.bak` otomatis sebelum file asli ditimpa
+- Manage dependencies between files and open the missing ones
+- Automatic `.bak` backup before the original file is overwritten
 
-**Asset**
-- Daftar asset (Name, Type, Path ID, Size) dengan filter tipe dan pencarian di semua file terbuka
-- Hierarki GameObject beserta komponennya
-- Editor field: edit nilai, ikuti PPtr, tambah, duplikat, hapus, dan urutkan item array
-- Kloning Material beserta texture-nya
-- Hapus asset, dan cari pemakai sebuah mesh
+**Assets**
+- Asset list (Name, Type, Path ID, Size) with type filter and search across all open files
+- GameObject hierarchy with components
+- Field editor: edit values, follow PPtr, add, duplicate, delete and reorder array items
+- Clone a Material together with its textures
+- Delete assets, and find which objects use a mesh
 
 **Import / Export**
 
-| Tipe | Import | Export |
+| Type | Import | Export |
 |---|---|---|
-| Texture2D | png, jpg, jpeg, bmp, tga, tif, tiff, webp | Ya |
+| Texture2D | png, jpg, jpeg, bmp, tga, tif, tiff, webp | Yes |
 | Mesh | obj, dae (COLLADA) | obj |
-| Raw (`.dat`) | Ya | Ya |
+| Raw (`.dat`) | Yes | Yes |
 
-Import/export massal dari folder juga tersedia.
+Batch import/export from a folder is also available.
 
 **Preview**
-- Preview 3D dan texture
-- Gizmo ala Blender: `W` geser, `E` putar, `R` skala, `Ctrl+Z` undo
+- 3D and texture preview
+- Blender-style gizmo: `W` move, `E` rotate, `R` scale, `Ctrl+Z` undo
 
-## Instalasi
+## Installation
 
-Butuh Python 3.
+Requires Python 3.
 
 ```bash
 pip install UnityPy tkinterdnd2 numpy pillow moderngl
 python all.py
 ```
 
-`tkinterdnd2` (drag & drop) dan `moderngl` (renderer GPU) bersifat opsional.
+`tkinterdnd2` (drag & drop) and `moderngl` (GPU renderer) are optional.
 
-## Build ke .exe (Windows)
+## Building an .exe (Windows)
 
-Jalankan `build.bat`. Hasilnya ada di `dist\AssetRepacker.exe`.
+Run `build.bat`. The result is in `dist\AssetRepacker.exe`.
 
-## Shortcut
+## Shortcuts
 
-| Tombol | Fungsi |
+| Key | Action |
 |---|---|
-| `Ctrl+O` | Buka file |
-| `Ctrl+S` | Simpan |
-| `Ctrl+W` | Tutup file |
-| `Ctrl+F` | Cari di semua file terbuka |
-| `Delete` | Hapus asset atau item terpilih |
+| `Ctrl+O` | Open file |
+| `Ctrl+S` | Save |
+| `Ctrl+W` | Close file |
+| `Ctrl+F` | Search all open files |
+| `Delete` | Delete the selected asset or item |
 
-## Plugin
+## Plugins
 
-Taruh file `.py` di folder `plugins/` di samping `all.py` (atau di samping `.exe`). Setiap file harus punya daftar `PLUGINS = [...]` berisi turunan class `Plugin`. Contoh lengkapnya ada di bagian atas `all.py`.
+Put `.py` files in a `plugins/` folder next to `all.py` (or next to the `.exe`). Each file needs a `PLUGINS = [...]` list of `Plugin` subclasses. There is a full example at the top of `all.py`.
 
-> Plugin adalah kode Python yang langsung dijalankan. Pakai hanya plugin dari sumber yang kamu percaya.
+> Plugins are Python code that runs directly. Only use plugins from sources you trust.
 
-## Catatan
+## Notes
 
-- Export ke `.dae` belum didukung.
-- Simpan salinan file asli sebelum mengedit.
-- Gunakan hanya pada asset yang memang boleh kamu modifikasi.
-- Proyek ini tidak berafiliasi dengan Unity Technologies.
+- Export to `.dae` is not supported yet.
+- Keep a copy of your original files before editing.
+- Only use this on assets you are allowed to modify.
+- This project is not affiliated with Unity Technologies.
 
-## Dibuat dengan bantuan AI
+## Made with AI assistance
 
-Jujur saja: proyek ini dikerjakan dengan banyak bantuan AI. Ide, kebutuhan fitur, dan arah pengembangan dari saya, sedangkan sebagian besar kode ditulis oleh AI. README, script build, dan ikon dibuat dengan Claude (Anthropic).
+To be honest: this project was built with a lot of help from AI. The idea, feature requirements and direction are mine, while most of the code was written by AI. The README, build script and icon were made with Claude (Anthropic).
 
-Kalau ketemu bug, silakan buka Issue.
+If you find a bug, please open an Issue.
 
-## Kredit
+## Credits
 
-Dibangun dengan [UnityPy](https://github.com/K0lb3/UnityPy).
+Built with [UnityPy](https://github.com/K0lb3/UnityPy).

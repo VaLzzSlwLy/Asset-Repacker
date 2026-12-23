@@ -58,13 +58,928 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+# ---- bahasa / language -----------------------------------------------------
+def _lang_file():
+    base = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
+                           else os.path.abspath(__file__))
+    return os.path.join(base, "lang.txt")
+
+
+try:
+    with open(_lang_file(), encoding="utf-8") as _f:
+        LANG = _f.read().strip()
+except OSError:
+    LANG = "id"
+
+_EN = {
+    'UnityPy belum terpasang':
+        'UnityPy is not installed',
+    'Buka Command Prompt lalu jalankan:\n\npip install UnityPy':
+        'Open Command Prompt and run:\n\npip install UnityPy',
+    'Warna':
+        'Color',
+    'Warna + alpha':
+        'Color + alpha',
+    'Pilih GameObject, Mesh atau Texture2D. [%s]':
+        'Select a GameObject, Mesh or Texture2D. [%s]',
+    'Atur ulang':
+        'Reset',
+    'Referensi...':
+        'Reference...',
+    'Skala (R)':
+        'Scale (R)',
+    'Rotasi (E)':
+        'Rotate (E)',
+    'Geser (W)':
+        'Move (W)',
+    'Transform GameObject (lokal)':
+        'GameObject Transform (local)',
+    'Posisi':
+        'Position',
+    'Rotasi °':
+        'Rotation °',
+    'Skala':
+        'Scale',
+    'Terapkan':
+        'Apply',
+    'Buka dependency yang belum terbuka':
+        'Open unopened dependencies',
+    'mesh #%s tidak ada di file':
+        'mesh #%s is not in the file',
+    'tidak bisa didecode':
+        'cannot be decoded',
+    'GameObject #%s dilewati: %s':
+        'GameObject #%s skipped: %s',
+    'Child #%s dilewati: %s':
+        'Child #%s skipped: %s',
+    'mesh %s kosong (tanpa face)':
+        'mesh %s is empty (no faces)',
+    'material mesh %s: %s (warna default)':
+        'mesh material %s: %s (default color)',
+    'submesh %s dilewati: %s':
+        'submesh %s skipped: %s',
+    'mesh %s dilewati: %s':
+        'mesh %s skipped: %s',
+    'Transform tidak bisa dibaca: ':
+        'Transform cannot be read: ',
+    'Transform grup gagal: ':
+        'Group transform failed: ',
+    'file-nya sudah ditutup':
+        'the file has been closed',
+    'Undo gagal: ':
+        'Undo failed: ',
+    'Transform gagal: semua kolom harus berisi angka.':
+        'Transform failed: all fields must be numbers.',
+    'Transform gagal disimpan: ':
+        'Failed to save Transform: ',
+    'Transform diperbarui realtime di preview. Tekan Save utama untuk menulis ke file.':
+        'Transform updated live in the preview. Press the main Save to write it to the file.',
+    'Belum ada perubahan Transform untuk di-undo.':
+        'No Transform changes to undo yet.',
+    'Pilih lagi objek yang diubah terakhir, lalu Ctrl+Z.':
+        'Select the last changed object again, then press Ctrl+Z.',
+    'Ctrl+Z: perubahan Transform terakhir dibatalkan.':
+        'Ctrl+Z: last Transform change undone.',
+    'Tidak ada mesh/texture untuk dipreview.':
+        'No mesh/texture to preview.',
+    'Pilih GameObject, Mesh atau Texture2D.':
+        'Select a GameObject, Mesh or Texture2D.',
+    'Preview gagal: %s':
+        'Preview failed: %s',
+    'Memuat preview...':
+        'Loading preview...',
+    'Memuat preview...\n':
+        'Loading preview...\n',
+    'referensi #%s dilewati: %s':
+        'reference #%s skipped: %s',
+    'Referensi':
+        'Reference',
+    'Buka dulu file body bus-nya.':
+        'Open the bus body file first.',
+    'Referensi di preview (tidak ikut disimpan)':
+        'Reference in preview (not saved)',
+    'Geser referensi X Y Z:':
+        'Move reference X Y Z:',
+    'Offset harus angka.':
+        'Offset must be a number.',
+    'Hapus referensi':
+        'Remove reference',
+    'Pasang':
+        'Attach',
+    'preview material/texture path gagal: %s':
+        'preview material/texture path failed: %s',
+    'Texture/material dilewati; mesh ditampilkan dengan warna default.':
+        'Texture/material skipped; mesh shown in the default color.',
+    'fallback geometri gagal: %s':
+        'fallback geometry failed: %s',
+    'Membaca hierarki... (%d mesh)':
+        'Reading hierarchy... (%d meshes)',
+    'Memuat mesh %d/%d':
+        'Loading mesh %d/%d',
+    'Memuat texture... (mesh %d/%d)':
+        'Loading textures... (mesh %d/%d)',
+    'Membangun geometri...':
+        'Building geometry...',
+    '%d segitiga, %d texture':
+        '%d triangles, %d textures',
+    'GameObject ini dan anak-anaknya tidak punya MeshFilter/SkinnedMeshRenderer. Coba klik GameObject lain.':
+        'This GameObject and its children have no MeshFilter/SkinnedMeshRenderer. Try another GameObject.',
+    '%d objek dipilih: gizmo menggerakkan semuanya. Kolom Transform cuma untuk objek aktif.':
+        '%d objects selected: the gizmo moves all of them. The Transform fields apply to the active object only.',
+    'Objek ini tidak punya texture yang bisa ditampilkan.':
+        'This object has no texture to display.',
+    'Rotasi  %+.1f°':
+        'Rotation  %+.1f°',
+    'Skala  %.3f':
+        'Scale  %.3f',
+    'Transform diperbarui. Ctrl+Z untuk undo, Save utama untuk menulis ke file.':
+        'Transform updated. Ctrl+Z to undo, main Save to write to the file.',
+    'Pilih objek gagal: ':
+        'Failed to pick object: ',
+    'Transformasi dibatalkan.':
+        'Transformation cancelled.',
+    'Menu material gagal: %s':
+        'Material menu failed: %s',
+    '(tidak punya renderer)':
+        '(no renderer)',
+    '(tanpa material)':
+        '(no material)',
+    'Ganti texture cepat':
+        'Quick texture replace',
+    '(tidak ada mesh)':
+        '(no mesh)',
+    ' (pip install moderngl untuk GPU)':
+        ' (pip install moderngl for GPU)',
+    ' (GPU gagal: %s)':
+        ' (GPU failed: %s)',
+    'Gagal decode texture: %s\n(ASTC/ETC/DXT butuh pip install texture2ddecoder)':
+        'Failed to decode texture: %s\n(ASTC/ETC/DXT need pip install texture2ddecoder)',
+    'File .obj tidak punya face/vertex.':
+        'The .obj file has no faces/vertices.',
+    'Reset rotasi (selalu tegak, rotasi node dibuang)':
+        'Reset rotation (always upright, node rotation discarded)',
+    'Ikuti rotasi node Blender (90 -> 0, 0 -> -90)':
+        'Follow Blender node rotation (90 -> 0, 0 -> -90)',
+    'Abaikan node (cara lama)':
+        'Ignore node (old method)',
+    'File .dae tidak punya geometry (triangles/polylist/polygons).':
+        'The .dae file has no geometry (triangles/polylist/polygons).',
+    'Format mesh ini (Unity lama, < 2017.3) belum didukung oleh tool ini.':
+        'This mesh format (old Unity, < 2017.3) is not supported by this tool yet.',
+    'Ada objek yang tidak bisa dibaca, jadi referensinya tidak bisa diperbarui dengan aman:\n':
+        'Some objects cannot be read, so their references cannot be updated safely:\n',
+    '(sama seperti asli)':
+        '(same as original)',
+    'Mesh asli adalah skinned (punya bone). Hasilnya jadi statis dan bisa rusak/hilang di game.':
+        'The original mesh is skinned (has bones). The result becomes static and may break or disappear in game.',
+    'Jumlah submesh %s (%d) beda dengan mesh asli (%d). Slot material bisa tidak cocok.':
+        'The submesh count of %s (%d) differs from the original mesh (%d). Material slots may not match.',
+    "Import '%s' ke mesh '%s' (#%d)?":
+        "Import '%s' into mesh '%s' (#%d)?",
+    '\n\nLanjut?':
+        '\n\nContinue?',
+    'mesh %d diganti dengan %s (%d vertex, %d submesh)':
+        'mesh %d replaced with %s (%d vertices, %d submeshes)',
+    'Import / export Wavefront OBJ':
+        'Import / export Wavefront OBJ',
+    'Export ke .dae belum didukung. Pakai plugin Model OBJ untuk export.':
+        'Export to .dae is not supported yet. Use the OBJ Model plugin to export.',
+    'Cepat':
+        'Fast',
+    'Bagus':
+        'Good',
+    'Maksimal (sangat lambat)':
+        'Maximum (very slow)',
+    'Sedang (disarankan)':
+        'Medium (recommended)',
+    'Texture (gambar)':
+        'Texture (image)',
+    'Gambar':
+        'Image',
+    'Gagal decode texture format %s: %s\n(ASTC/ETC/DXT butuh paket texture2ddecoder; format Crunched belum tentu didukung.)':
+        'Failed to decode texture format %s: %s\n(ASTC/ETC/DXT need the texture2ddecoder package; Crunched formats may not be supported.)',
+    'Texture format %s tidak bisa didecode.':
+        'Texture format %s cannot be decoded.',
+    'Konfirmasi':
+        'Confirm',
+    "Import '%s' ke texture '%s' (#%d)?":
+        "Import '%s' into texture '%s' (#%d)?",
+    'Format tidak dikenal: %s':
+        'Unknown format: %s',
+    'Gagal meng-encode ke %s: %s\n\nASTC/ETC/DXT butuh paket astc_encoder / etcpak. Atau pilih format lain (Tools > Opsi import texture).':
+        'Failed to encode to %s: %s\n\nASTC/ETC/DXT need the astc_encoder / etcpak packages. Or pick another format (Tools > Texture import options).',
+    ' (format asli %s gagal di-encode: %s)':
+        ' (original format %s failed to encode: %s)',
+    'texture %d diganti dengan %s (%dx%d, format %s)%s':
+        'texture %d replaced with %s (%dx%d, format %s)%s',
+    'Plugin %s gagal dimuat: %s':
+        'Plugin %s failed to load: %s',
+    'Tambah item array':
+        'Add array item',
+    'Array ini kosong, jadi tipe item harus dipilih.':
+        'This array is empty, so the item type must be chosen.',
+    'Nilai salah':
+        'Invalid value',
+    'Path dependency (nama file, atau archive:/CAB-xxx/CAB-xxx untuk bundle):':
+        'Dependency path (file name, or archive:/CAB-xxx/CAB-xxx for bundles):',
+    'Pilih file...':
+        'Choose file...',
+    'Pilih file dependency':
+        'Choose dependency file',
+    'Kosong':
+        'Empty',
+    'Path tidak boleh kosong.':
+        'Path cannot be empty.',
+    'Objek #%d sudah diedit lagi sesudah operasi ini, jadi tidak bisa di-undo otomatis.':
+        'Object #%d was edited again after this operation, so it cannot be undone automatically.',
+    "Tidak ada material contoh untuk diklon. Pakai 'Ganti material...' dulu.":
+        "No sample material to clone. Use 'Replace material...' first.",
+    'Material tidak punya properti texture %s.':
+        'The material has no texture property %s.',
+    'Texture asli ada di file yang belum terbuka. Buka dependency-nya dulu.':
+        'The original texture is in a file that is not open. Open its dependency first.',
+    'Tidak ada Texture2D yang bisa dijadikan cetakan di file ini.':
+        'No Texture2D in this file can be used as a template.',
+    'Muat ulang':
+        'Reload',
+    'Tutup':
+        'Close',
+    'Gagal membaca objek: %s':
+        'Failed to read object: %s',
+    '%s tidak punya MeshRenderer / SkinnedMeshRenderer.':
+        '%s has no MeshRenderer / SkinnedMeshRenderer.',
+    '%s   |   %s #%d   |   %d submesh, %d slot material':
+        '%s   |   %s #%d   |   %d submeshes, %d material slots',
+    'Renderer ini static batched: urutan submesh di mesh gabungan bisa tidak sama dengan nomor slot.':
+        'This renderer is static batched: the submesh order in the combined mesh may not match the slot number.',
+    'Slot %d gagal dibaca: %s':
+        'Failed to read slot %d: %s',
+    'Slot ekstra %d':
+        'Extra slot %d',
+    '(kosong)':
+        '(empty)',
+    '(material #%d ada di file yang belum terbuka)':
+        '(material #%d is in a file that is not open)',
+    'Tambah material':
+        'Add material',
+    '  (dipakai bersama)':
+        '  (shared)',
+    '(tidak ada texture)':
+        '(no texture)',
+    'Ganti texture...':
+        'Replace texture...',
+    'Jadikan unik':
+        'Make unique',
+    'Ganti material...':
+        'Replace material...',
+    'Memproses... (encode texture bisa lama)':
+        'Processing... (texture encoding can take a while)',
+    ' gagal':
+        ' failed',
+    'GAGAL %s: %s':
+        'FAILED %s: %s',
+    'OK: %s%s. Jangan lupa Save All.':
+        "OK: %s%s. Don't forget Save All.",
+    'Undo gagal':
+        'Undo failed',
+    'tambah material slot %d':
+        'add material slot %d',
+    'Sudah unik':
+        'Already unique',
+    'Material dan texture slot ini tidak dipakai di tempat lain.':
+        "This slot's material and texture are not used anywhere else.",
+    'jadikan unik slot %d':
+        'make slot %d unique',
+    'Gambar untuk submesh %d (%s)':
+        'Image for submesh %d (%s)',
+    'Dipakai bersama':
+        'Shared',
+    'Material/texture ini juga dipakai di tempat lain.\n\nYa = bikin salinan khusus slot ini\nTidak = ganti di semua pemakai':
+        'This material/texture is also used elsewhere.\n\nYes = make a copy just for this slot\nNo = replace it for all users',
+    'ganti texture slot %d':
+        'replace texture slot %d',
+    'File ID material slot %d':
+        'Material File ID slot %d',
+    'PathID #%d tetap, cuma File ID yang diganti.':
+        'PathID #%d stays, only the File ID changes.',
+    'file ini':
+        'this file',
+    '#%d bukan Material':
+        '#%d is not a Material',
+    '(file belum terbuka)':
+        '(file not open)',
+    '#%d tidak ada':
+        '#%d does not exist',
+    '   (sekarang)':
+        '   (current)',
+    'ganti File ID slot %d ke %d':
+        'change File ID of slot %d to %d',
+    'Ganti':
+        'Replace',
+    'Ganti material':
+        'Replace material',
+    'Tidak ada Material di semua file yang terbuka. Buka dulu file yang berisi materialnya.':
+        'No Material in any open file. Open the file that contains the material first.',
+    'Ganti material slot %d':
+        'Replace material slot %d',
+    'Nama':
+        'Name',
+    'Material ini tidak punya texture.':
+        'This material has no texture.',
+    'Texture ada di file yang belum terbuka.':
+        'The texture is in a file that is not open.',
+    '(tanpa preview)':
+        '(no preview)',
+    '   (dipakai)':
+        '   (used)',
+    'ganti material slot %d ke #%d':
+        'replace material slot %d with #%d',
+    'Daftar File':
+        'File List',
+    'Pilih semua':
+        'Select all',
+    'bukan di atas item':
+        'not on an item',
+    'Asset Repacker - Unity Repacker Asset':
+        'Asset Repacker - Unity Asset Repacker',
+    'Siap.':
+        'Ready.',
+    'Plugin aktif: %s':
+        'Active plugins: %s',
+    '(pilih asset di kiri)':
+        '(select an asset on the left)',
+    'Semua File':
+        'All Files',
+    'Buka (bisa banyak file)...':
+        'Open (multiple files)...',
+    'Buka folder (semua file Unity di dalamnya)...':
+        'Open folder (all Unity files inside)...',
+    'Buka dependency file ini yang belum terbuka':
+        "Open this file's unopened dependencies",
+    'Simpan Sebagai...':
+        'Save As...',
+    'Tutup file ini':
+        'Close this file',
+    'Keluar':
+        'Exit',
+    'Impor ke asset terpilih...':
+        'Import into selected asset...',
+    'Ekspor asset terpilih...':
+        'Export selected asset...',
+    'Impor Raw ke asset terpilih...':
+        'Import Raw into selected asset...',
+    'Ekspor Raw asset terpilih...':
+        'Export Raw of selected asset...',
+    'Kloning Material terpilih (+ texture-nya)':
+        'Clone selected Material (+ its textures)',
+    'Buka semua field':
+        'Expand all fields',
+    'Tutup semua field':
+        'Collapse all fields',
+    'Dependensi file ini...':
+        "This file's dependencies...",
+    'Cari di semua file terbuka...':
+        'Search all open files...',
+    'Tampilan':
+        'View',
+    'Impor ke %s terpilih...':
+        'Import into selected %s...',
+    'Ekspor %s terpilih...':
+        'Export selected %s...',
+    'Impor dari folder (cocokkan nama file)...':
+        'Import from folder (match file names)...',
+    'Ekspor semua %s ke folder...':
+        'Export all %s to folder...',
+    'Info folder plugin...':
+        'Plugin folder info...',
+    'Opsi impor OBJ...':
+        'OBJ import options...',
+    'Opsi impor DAE...':
+        'DAE import options...',
+    'Opsi impor texture (format)...':
+        'Texture import options (format)...',
+    'Cari pemakai Mesh terpilih':
+        'Find users of selected Mesh',
+    'Tentang':
+        'About',
+    'tidak aktif (pip install tkinterdnd2)':
+        'disabled (pip install tkinterdnd2)',
+    'Bantuan':
+        'Help',
+    'Folder plugin':
+        'Plugin folder',
+    'Taruh file .py plugin di:\n\n%s\n\nFile harus punya daftar  PLUGINS = [...]  berisi instance subclass Plugin (lihat contoh di bagian atas skrip).\nRestart aplikasi setelah menambah plugin.':
+        'Put plugin .py files in:\n\n%s\n\nEach file must have a  PLUGINS = [...]  list of Plugin subclass instances (see the example at the top of the script).\nRestart the app after adding a plugin.',
+    'Buka':
+        'Open',
+    'Simpan':
+        'Save',
+    'Simpan Semua':
+        'Save All',
+    'Impor':
+        'Import',
+    'Ekspor':
+        'Export',
+    'Impor Raw':
+        'Import Raw',
+    'Ekspor Raw':
+        'Export Raw',
+    '⧉ Kloning Material':
+        '⧉ Clone Material',
+    'Ikuti PPtr':
+        'Follow PPtr',
+    'Kembali':
+        'Back',
+    'Dependensi':
+        'Dependencies',
+    'Cari Semua':
+        'Search All',
+    '(belum ada file)':
+        '(no file yet)',
+    'Daftar Asset':
+        'Asset List',
+    'Hierarki Scene':
+        'Scene Hierarchy',
+    'Tipe':
+        'Type',
+    'Ukuran (byte)':
+        'Size (bytes)',
+    'Seret & lepas file .assets / .bundle ke sini\n(boleh banyak file) atau File > Open':
+        'Drag & drop .assets / .bundle files here\n(multiple files allowed) or File > Open',
+    'Cari nama:':
+        'Search name:',
+    'Menampilkan asset dari semua file (.assets/.bundle) yang sedang terbuka sebagai tab, digabung jadi satu daftar. Klik untuk lompat.':
+        'Shows assets from all files (.assets/.bundle) open as tabs, merged into one list. Click to jump.',
+    'Pratinjau asset yang terhubung dengan asset yang sedang dipilih (mis. GameObject > komponen > Mesh > Material > Texture), sekaligus dalam satu pohon. Klik dua kali untuk lompat ke situ.':
+        'Previews assets linked to the selected asset (e.g. GameObject > component > Mesh > Material > Texture), all in one tree. Double-click to jump there.',
+    'Nama / tipe':
+        'Name / type',
+    'Komponen (dari GameObject asset yang dipilih)':
+        "Components (of the selected asset's GameObject)",
+    'Komponen':
+        'Components',
+    'Pratinjau':
+        'Preview',
+    'Preview nonaktif: %s (pip install numpy pillow)':
+        'Preview disabled: %s (pip install numpy pillow)',
+    'Nilai':
+        'Value',
+    'Kloning Material':
+        'Clone Material',
+    'Buka semua':
+        'Expand all',
+    'Tutup semua':
+        'Collapse all',
+    'Memproses':
+        'Processing',
+    'Isi Scale (Tools > Opsi import OBJ) dengan angka.':
+        'Enter a number for Scale (Tools > OBJ import options).',
+    'Isi Scale (Tools > Opsi import DAE) dengan angka.':
+        'Enter a number for Scale (Tools > DAE import options).',
+    'Siap. Belum ada file terbuka.':
+        'Ready. No files open.',
+    '%d file terbuka':
+        '%d files open',
+    'menampilkan semua file':
+        'showing all files',
+    '%s: %d objek':
+        '%s: %d objects',
+    'ada perubahan belum disimpan':
+        'there are unsaved changes',
+    ' [%d file]':
+        ' [%d files]',
+    'Drag & drop nonaktif. Pasang dengan:  pip install tkinterdnd2':
+        'Drag & drop disabled. Install with:  pip install tkinterdnd2',
+    'File .dat':
+        '.dat file',
+    "Import '%s' sebagai Raw ke %s '%s' (#%d)?\n\nYa = Import Raw\nTidak = buka sebagai file Unity\nBatal = lewati file ini":
+        "Import '%s' as Raw into %s '%s' (#%d)?\n\nYes = Import Raw\nNo = open as a Unity file\nCancel = skip this file",
+    'Drop file .assets / bundle dulu, baru drop file yang mau di-import.':
+        'Drop an .assets / bundle file first, then drop the file to import.',
+    'Beberapa file import di-drop; hanya yang pertama diproses. Untuk banyak file pakai Plugin > Import dari folder.':
+        'Several import files were dropped; only the first one is processed. For many files use Plugin > Import from folder.',
+    'Pilih satu atau lebih file .assets / bundle':
+        'Choose one or more .assets / bundle files',
+    'Semua file':
+        'All files',
+    '%s sudah terbuka, pindah ke tab-nya.':
+        '%s is already open, switching to its tab.',
+    'Membuka %s ...':
+        'Opening %s ...',
+    'Gagal membuka file':
+        'Failed to open file',
+    'GAGAL membuka %s: %s':
+        'FAILED to open %s: %s',
+    'Dilewati (tidak ada objek Unity): %s':
+        'Skipped (no Unity objects): %s',
+    'Selesai: %s - %d objek, %d mesh, %d texture.':
+        'Done: %s - %d objects, %d meshes, %d textures.',
+    'Semua tipe':
+        'All types',
+    'Semua':
+        'All',
+    'Daftar dipotong 5000 dari %d baris (pakai filter/cari).':
+        'List cut to 5000 of %d rows (use the filter/search).',
+    'Daftar Semua File dipotong 5000 dari %d baris (pakai filter/cari).':
+        'All Files List cut to 5000 of %d rows (use the filter/search).',
+    'Import %s ke asset ini...':
+        'Import %s into this asset...',
+    'Cari pemakai mesh ini':
+        'Find users of this mesh',
+    'Kloning Material (+ texture-nya)':
+        'Clone Material (+ its textures)',
+    'Import Raw ke asset ini...':
+        'Import Raw into this asset...',
+    'Hapus asset terpilih (%d)...':
+        'Delete selected assets (%d)...',
+    'Belum ada file':
+        'No file yet',
+    'Buka atau drop file dulu.':
+        'Open or drop a file first.',
+    'Pilih asset':
+        'Select an asset',
+    'Pilih dulu asset bertipe %s.':
+        'Select an asset of type %s first.',
+    'Opsi import OBJ':
+        'OBJ import options',
+    'Flip X (biar tidak mirror)':
+        'Flip X (to avoid mirroring)',
+    'Flip V (kalau tekstur terbalik)':
+        'Flip V (if the texture is upside down)',
+    'Opsi import DAE':
+        'DAE import options',
+    'Rotasi node DAE:':
+        'DAE node rotation:',
+    "Reset: rotasi objek di Blender (0, 30, 90, dst) dibuang, model selalu\ntegak dengan rotasi 0. Data mesh dianggap sudah Y-up (seperti model\nhasil import FBX dengan X=90). Kalau modelmu Z-up murni dan jadi\nrebah, pakai 'Ikuti rotasi node'. Skala node tetap dipakai, posisi tidak.":
+        "Reset: object rotation from Blender (0, 30, 90, etc.) is discarded, the model is always\nupright with rotation 0. Mesh data is assumed to be Y-up already (like a model\nimported from FBX with X=90). If your model is pure Z-up and ends up\nlying down, use 'Follow node rotation'. Node scale is kept, position is not.",
+    'Weighted normals (hitung ulang, bobot luas face)':
+        'Weighted normals (recalculate, weighted by face area)',
+    'Sudut tajam (derajat):':
+        'Sharp angle (degrees):',
+    'Opsi import texture':
+        'Texture import options',
+    'Format texture hasil import:':
+        'Format of the imported texture:',
+    'Kualitas encode ASTC (makin tinggi makin lambat):':
+        'ASTC encode quality (higher is slower):',
+    'Pakai mipmap (centang = jumlah mipmap asli; kosong = tanpa mipmap)':
+        'Use mipmaps (checked = original mipmap count; unchecked = no mipmaps)',
+    "'(sama seperti asli)' = pakai format texture yang diganti; kalau gagal\ndi-encode otomatis jadi RGBA32. Format lain (ASTC/ETC/ETC2/DXT/RGBA16\ndll) dipaksa; kalau encoder-nya tidak ada akan muncul error.\nFormat asli tiap texture tampil di label atas editor field.":
+        "'(same as original)' = use the format of the replaced texture; if encoding fails\nit automatically becomes RGBA32. Other formats (ASTC/ETC/ETC2/DXT/RGBA16\netc.) are forced; if the encoder is missing an error appears.\nEach texture's original format is shown in the label above the field editor.",
+    'Pilih dulu asset yang mau di-import/export.':
+        'Select the asset to import/export first.',
+    'Tidak ada plugin':
+        'No plugin',
+    'Belum ada plugin untuk tipe %s.':
+        'No plugin for type %s yet.',
+    'Semua format didukung':
+        'All supported formats',
+    'Pilih file untuk di-import ke %s':
+        'Choose a file to import into %s',
+    'Format tidak dikenal':
+        'Unknown format',
+    'Tidak ada plugin untuk ekstensi %s.':
+        'No plugin for extension %s.',
+    'Tidak ada export':
+        'No export',
+    'Belum ada plugin export untuk tipe ini.':
+        'No export plugin for this type yet.',
+    'Pilih file untuk %s':
+        'Choose a file for %s',
+    'Meng-encode texture... (ASTC bisa lama)':
+        'Encoding texture... (ASTC can take a while)',
+    'Import gagal':
+        'Import failed',
+    'GAGAL import: %s':
+        'FAILED import: %s',
+    'OK: %s. Jangan lupa Save.':
+        "OK: %s. Don't forget to Save.",
+    'Export gagal':
+        'Export failed',
+    'GAGAL export: %s':
+        'FAILED export: %s',
+    'Diekspor ke %s':
+        'Exported to %s',
+    'Pilih dulu asset yang mau diekspor raw.':
+        'Select the asset to export raw first.',
+    'Export Raw gagal':
+        'Export Raw failed',
+    'GAGAL export raw: %s':
+        'FAILED raw export: %s',
+    'Raw diekspor: %s #%d (%d byte) -> %s':
+        'Raw exported: %s #%d (%d bytes) -> %s',
+    'Pilih dulu asset yang mau ditimpa data raw.':
+        'Select the asset to overwrite with raw data first.',
+    'Import Raw ke %s #%d':
+        'Import Raw into %s #%d',
+    'Import Raw gagal':
+        'Import Raw failed',
+    'File kosong.':
+        'The file is empty.',
+    "Timpa data mentah %s '%s' (#%d)?\n\n%d byte -> %d byte\nSumber: %s":
+        "Overwrite raw data of %s '%s' (#%d)?\n\n%d bytes -> %d bytes\nSource: %s",
+    'Data tidak cocok':
+        'Data mismatch',
+    'Data ini tidak bisa dibaca sebagai %s:\n\n%s\n\nBiasanya karena file raw berasal dari tipe asset lain atau dari versi Unity berbeda. Tetap dipakai? (game bisa crash)':
+        'This data cannot be read as %s:\n\n%s\n\nUsually the raw file comes from another asset type or a different Unity version. Use it anyway? (the game may crash)',
+    'GAGAL import raw: %s':
+        'FAILED raw import: %s',
+    'OK: raw %s diimpor ke %s #%d (%d byte). Jangan lupa Save.':
+        "OK: raw %s imported into %s #%d (%d bytes). Don't forget to Save.",
+    'Tidak ada asset %s di file ini.':
+        'No %s assets in this file.',
+    'Folder tujuan export %d %s':
+        'Destination folder to export %d %s',
+    'Gagal export #%d (%s): %s':
+        'Failed to export #%d (%s): %s',
+    'Export selesai: %d berhasil, %d gagal -> %s':
+        'Export finished: %d succeeded, %d failed -> %s',
+    'Folder berisi file untuk di-import (nama file = nama asset, atau nama_pathid)':
+        'Folder with files to import (file name = asset name, or name_pathid)',
+    'Dilewati %s: nama ambigu (%d asset). Pakai nama_pathid.':
+        'Skipped %s: ambiguous name (%d assets). Use name_pathid.',
+    'Gagal import %s: %s':
+        'Failed to import %s: %s',
+    'Import folder selesai: %d berhasil, %d gagal, %d tidak cocok. Jangan lupa Save.':
+        "Folder import finished: %d succeeded, %d failed, %d unmatched. Don't forget to Save.",
+    'Hapus asset':
+        'Delete assets',
+    'Objek AssetBundle tidak boleh dihapus.':
+        'The AssetBundle object cannot be deleted.',
+    'Pilih asset dari satu file saja.':
+        'Select assets from one file only.',
+    '... dan %d lagi':
+        '... and %d more',
+    'Hapus %d asset?\n\n%s\n\n':
+        'Delete %d assets?\n\n%s\n\n',
+    'Bundle ini berisi beberapa file, jadi Path ID tidak dinomori ulang.':
+        'This bundle contains several files, so Path IDs are not renumbered.',
+    'Rapikan Path ID (nomor ulang 1, 2, 3, ...)?\n\nYa = hapus + nomor ulang\nTidak = hapus saja, Path ID lain tetap\n\nAwas: file LAIN yang merujuk ke file ini dan tidak sedang dibuka tidak ikut diperbarui. Scene/game bisa rusak atau force close.':
+        'Tidy up Path IDs (renumber 1, 2, 3, ...)?\n\nYes = delete + renumber\nNo = delete only, other Path IDs stay\n\nWarning: OTHER files that reference this file and are not open are not updated. The scene/game may break or force close.',
+    'Hapus gagal':
+        'Delete failed',
+    'GAGAL hapus: %s':
+        'FAILED delete: %s',
+    '%d asset dihapus%s. Belum tersimpan, pakai Simpan.':
+        '%d assets deleted%s. Not saved yet, use Save.',
+    ' dan Path ID dirapikan':
+        ' and Path IDs tidied up',
+    'Pemakai mesh':
+        'Mesh users',
+    'Tidak ada MeshFilter/SkinnedMeshRenderer/MeshCollider di file ini yang memakai mesh tersebut.':
+        'No MeshFilter/SkinnedMeshRenderer/MeshCollider in this file uses that mesh.',
+    'Mesh %d dipakai oleh komponen: %s':
+        'Mesh %d is used by components: %s',
+    '(gagal baca)':
+        '(read failed)',
+    '(belum dibuka: %s #%d)':
+        '(not opened: %s #%d)',
+    '%s tidak ketemu di folder yang sama. Buka manual (Buka / drag & drop).':
+        '%s not found in the same folder. Open it manually (Open / drag & drop).',
+    'File pemilik objek ini belum dibuka. Klik dua kali untuk membukanya.':
+        'The file that owns this object is not open. Double-click to open it.',
+    '(tidak ditemukan)':
+        '(not found)',
+    '%s #%s (tidak ada di file ini)':
+        '%s #%s (not in this file)',
+    '%s (FileID %s tidak dikenal)':
+        '%s (unknown FileID %s)',
+    '%s  [%s] #%s  (file belum dibuka)':
+        '%s  [%s] #%s  (file not opened)',
+    '(tanpa nama)':
+        '(unnamed)',
+    'Terkait':
+        'Related',
+    'Asset ini tidak ditemukan / belum terbuka.':
+        'This asset was not found / not open.',
+    'file lain #%s, path_id %s':
+        'other file #%s, path_id %s',
+    '-> [%s] #%s (file belum dibuka)':
+        '-> [%s] #%s (file not opened)',
+    '-> [%s] #%s (objek tidak ada)':
+        '-> [%s] #%s (object missing)',
+    'path_id %s (tidak ditemukan)':
+        'path_id %s (not found)',
+    '(%d item lagi tidak ditampilkan)':
+        '(%d more items not shown)',
+    '(objek tidak ada di file ini)':
+        '(object is not in this file)',
+    '%s  [path_id %d]  - gagal baca: %s':
+        '%s  [path_id %d]  - read failed: %s',
+    'Pilih field':
+        'Select a field',
+    'Klik dulu baris field yang mau diedit.':
+        'Click the field row you want to edit first.',
+    'Edit gagal':
+        'Edit failed',
+    'Edit nilai':
+        'Edit value',
+    'Harus berupa %s.':
+        'Must be a %s.',
+    'Nilai ditolak saat disimpan:\n%s':
+        'The value was rejected while saving:\n%s',
+    'GAGAL edit: %s':
+        'FAILED edit: %s',
+    'Diedit: %s #%d  %s = %s  (Save untuk menyimpan ke file)':
+        'Edited: %s #%d  %s = %s  (Save to write it to the file)',
+    '%s (file texture belum terbuka)':
+        '%s (texture file not open)',
+    'Texture tidak diganti: ':
+        'Texture not replaced: ',
+    'Ganti nama texture juga?':
+        'Rename the textures too?',
+    "Material di-rename jadi '%s'.\n\nTexture yang ikut diganti:\n%s%s\n\nCatatan: kalau texture itu dipakai material lain, namanya ikut berubah di sana.":
+        "The material is renamed to '%s'.\n\nTextures renamed with it:\n%s%s\n\nNote: if another material uses those textures, their names change there too.",
+    '\n\nDilewati: ':
+        '\n\nSkipped: ',
+    'Texture ikut di-rename: ':
+        'Textures also renamed: ',
+    'Pilih dulu baris array (list) atau salah satu elemennya ([0], [1], ...).':
+        'Select an array (list) row or one of its elements ([0], [1], ...) first.',
+    'Edit array gagal':
+        'Array edit failed',
+    'GAGAL edit array: %s':
+        'FAILED array edit: %s',
+    '  (Save untuk menyimpan ke file)':
+        '  (Save to write it to the file)',
+    'Item baru':
+        'New item',
+    'Nilai item baru (%s):':
+        'New item value (%s):',
+    'Array %s: item ditambahkan di [%d]':
+        'Array %s: item added at [%d]',
+    'Duplikat':
+        'Duplicate',
+    'Pilih elemen ([n]) yang mau diduplikat.':
+        'Select the element ([n]) to duplicate.',
+    'Item [%d] diduplikat jadi [%d]':
+        'Item [%d] duplicated to [%d]',
+    'Hapus':
+        'Delete',
+    'Pilih elemen ([n]) yang mau dihapus.':
+        'Select the element ([n]) to delete.',
+    'Hapus item':
+        'Delete item',
+    'Hapus item [%d] dari array?':
+        'Delete item [%d] from the array?',
+    'Item [%d] dihapus':
+        'Item [%d] deleted',
+    'Geser':
+        'Move',
+    'Pilih elemen ([n]) yang mau digeser.':
+        'Select the element ([n]) to move.',
+    'Item [%d] dipindah ke [%d]':
+        'Item [%d] moved to [%d]',
+    'Pilih Material':
+        'Select Material',
+    'Pilih dulu asset bertipe Material (di Asset List, atau klik Material di panel Komponen/Terkait).':
+        'Select an asset of type Material first (in the Asset List, or click the Material in the Components/Related panel).',
+    '#%d (file %s belum terbuka)':
+        '#%d (file %s not open)',
+    '#%d (bukan Texture2D / tidak ada)':
+        '#%d (not a Texture2D / missing)',
+    'Kloning Material gagal':
+        'Clone Material failed',
+    'GAGAL kloning material: %s':
+        'FAILED to clone material: %s',
+    "Kloning: Material '%s' -> #%d '%s_copy' + %d texture ikut di-clone%s. Jangan lupa Save All.":
+        "Clone: Material '%s' -> #%d '%s_copy' + %d textures cloned too%s. Don't forget Save All.",
+    ' (juga ditambah di file: %s)':
+        ' (also added in file: %s)',
+    'Texture TIDAK ikut di-clone: ':
+        'Textures NOT cloned: ',
+    "Pilih dulu baris PPtr (yang nilainya diawali '->').":
+        "Select a PPtr row first (one whose value starts with '->').",
+    'Referensi ini kosong (null).':
+        'This reference is empty (null).',
+    'Objek tujuan tidak ada di file ini.':
+        'The target object is not in this file.',
+    "Pilih baris PPtr (yang nilainya diawali '->').":
+        "Select a PPtr row (one whose value starts with '->').",
+    'FileID %d tidak ada di daftar dependency file ini.':
+        "FileID %d is not in this file's dependency list.",
+    'Buka dependency':
+        'Open dependency',
+    "File '%s' belum terbuka. Buka sekarang?":
+        "File '%s' is not open. Open it now?",
+    'File dependency belum terbuka dan tidak ditemukan otomatis.\n\nPath: %s\n\nBuka file-nya (Open / drag & drop) lalu ikuti PPtr lagi, atau cek View > Dependencies.':
+        'The dependency file is not open and was not found automatically.\n\nPath: %s\n\nOpen the file (Open / drag & drop), then follow the PPtr again, or check View > Dependencies.',
+    'Objek #%s tidak ada di file tujuan.':
+        'Object #%s is not in the target file.',
+    'Pilih folder berisi file Unity (.assets / .bundle / level0 / dll)':
+        'Choose a folder with Unity files (.assets / .bundle / level0 / etc.)',
+    'Folder kosong':
+        'Empty folder',
+    'Tidak ada file Unity (.assets/.bundle/.unity3d/tanpa ekstensi) di folder itu.':
+        'No Unity files (.assets/.bundle/.unity3d/no extension) in that folder.',
+    'Buka banyak file':
+        'Open many files',
+    'Akan mencoba membuka %d file. Lanjut?':
+        'About to try opening %d files. Continue?',
+    'Open folder selesai: %d dari %d file terbuka.':
+        'Open folder finished: %d of %d files opened.',
+    'Dependency dibuka otomatis: %d file%s.':
+        'Dependencies opened automatically: %d files%s.',
+    ' (tidak ada yang ditemukan di folder yang sama)':
+        ' (none found in the same folder)',
+    'Cari di semua file terbuka':
+        'Search all open files',
+    'Ketik kata kunci / pilih tipe lalu Enter. Klik dua kali hasil untuk membukanya.':
+        'Type a keyword / pick a type, then press Enter. Double-click a result to open it.',
+    'Isi kata kunci atau pilih tipe dulu.':
+        'Enter a keyword or pick a type first.',
+    '%d hasil%s.':
+        '%d results%s.',
+    ' (dipotong 3000, persempit pencarian)':
+        ' (cut at 3000, narrow your search)',
+    'Cari':
+        'Search',
+    'Tidak ada file serialized yang bisa dibaca.':
+        'No readable serialized file.',
+    'File serialized:':
+        'Serialized file:',
+    'FileID di PPtr: 0 = file ini, n = baris ke-n di bawah. Mengubah urutan/menghapus baris bisa merusak referensi.':
+        'FileID in PPtr: 0 = this file, n = row n below. Reordering/removing rows can break references.',
+    'Terbuka sebagai':
+        'Open as',
+    'Tambah dependency':
+        'Add dependency',
+    'Tambah gagal':
+        'Add failed',
+    'Dependency ditambahkan: FileID %d = %s':
+        'Dependency added: FileID %d = %s',
+    'Pilih baris':
+        'Select a row',
+    'Pilih dulu dependency yang mau diganti.':
+        'Select the dependency to replace first.',
+    'Ganti dependency #%d':
+        'Replace dependency #%d',
+    'Dependency #%d diganti menjadi %s':
+        'Dependency #%d changed to %s',
+    'Pilih dulu dependency yang mau dihapus.':
+        'Select the dependency to remove first.',
+    'Hapus dependency #%d?':
+        'Remove dependency #%d?',
+    '\n\nBaris sesudahnya akan bergeser, jadi PPtr dengan FileID > %d bisa menunjuk ke file yang salah.':
+        '\n\nThe rows after it will shift, so PPtrs with FileID > %d may point to the wrong file.',
+    'Hapus dependency':
+        'Remove dependency',
+    'Dependency #%d dihapus':
+        'Dependency #%d removed',
+    'Belum terbuka':
+        'Not open yet',
+    "File ini belum terbuka. Pakai 'Buka yang belum terbuka'.":
+        "This file is not open. Use 'Open unopened'.",
+    'Tambah...':
+        'Add...',
+    'Ganti...':
+        'Replace...',
+    'Buka tab-nya':
+        'Open its tab',
+    'Buka yang belum terbuka':
+        'Open unopened',
+    'Backup dibuat: %s.bak':
+        'Backup created: %s.bak',
+    'Belum ada perubahan. Tetap simpan?':
+        'No changes yet. Save anyway?',
+    'Tidak ada file yang berubah.':
+        'No files were changed.',
+    'Simpan sebagai':
+        'Save as',
+    'Save gagal':
+        'Save failed',
+    'GAGAL save: %s':
+        'FAILED to save: %s',
+    'Tersimpan: %s':
+        'Saved: %s',
+    'Perubahan belum disimpan':
+        'Unsaved changes',
+    '%s punya perubahan yang belum disimpan.':
+        '%s has unsaved changes.',
+    'Jangan simpan':
+        "Don't save",
+    'Batal':
+        'Cancel',
+    'Tipe:':
+        'Type:',
+    'Nilai:':
+        'Value:',
+    'Cari:':
+        'Search:',
+}
+
+
+def tr_(text):
+    return _EN.get(text, text) if LANG == "en" else text
+
+
 try:
     import UnityPy  # noqa: F401
 except ImportError:
     _r = tk.Tk()
     _r.withdraw()
-    messagebox.showerror("UnityPy belum terpasang",
-                         "Buka Command Prompt lalu jalankan:\n\npip install UnityPy")
+    messagebox.showerror(tr_("UnityPy belum terpasang"),
+                         tr_("Buka Command Prompt lalu jalankan:\n\npip install UnityPy"))
     sys.exit(1)
 
 # ---- preview (numpy/pillow wajib, moderngl opsional) ----------------------
@@ -91,7 +1006,7 @@ SKIP_SLOTS = ("bump", "normal", "mask", "emis", "occl", "detail", "metal", "spec
 MESH_TYPES = ("MeshFilter", "SkinnedMeshRenderer")
 REND_TYPES = ("MeshRenderer", "SkinnedMeshRenderer")
 TF_TYPES = ("Transform", "RectTransform")
-TEX_MODES = ("Warna", "Warna + alpha", "Alpha", "R", "G", "B")
+TEX_MODES = (tr_("Warna"), tr_("Warna + alpha"), "Alpha", "R", "G", "B")
 FOV = math.radians(45.0)
 VERSION = "v17-blender-gizmo"
 
@@ -896,7 +1811,7 @@ class PreviewPanel(ttk.Frame):
         self._live = {"A": np.eye(3), "d": np.zeros(3)}
         self._acc = (np.eye(3), np.zeros(3))   # transform gizmo yang sudah di-commit (geometri tak dibangun ulang)
         self._epoch = 0
-        self._base_info = "Pilih GameObject, Mesh atau Texture2D. [%s]" % VERSION
+        self._base_info = tr_("Pilih GameObject, Mesh atau Texture2D. [%s]") % VERSION
         self.timg_src = self.timg = None
         self.tz, self.tpan, self._tdrag, self._chk = None, [0.0, 0.0], None, None
 
@@ -904,12 +1819,12 @@ class PreviewPanel(ttk.Frame):
         top.pack(fill="x")
         self.info = tk.StringVar(value=self._base_info)
         ttk.Label(top, textvariable=self.info, padding=(4, 4)).pack(side="left")
-        ttk.Button(top, text="Atur ulang", command=self.reset_view).pack(side="right", padx=4)
-        ttk.Button(top, text="Referensi...", command=self.ref_dialog).pack(side="right")
+        ttk.Button(top, text=tr_("Atur ulang"), command=self.reset_view).pack(side="right", padx=4)
+        ttk.Button(top, text=tr_("Referensi..."), command=self.ref_dialog).pack(side="right")
         self._grid = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text="Grid", variable=self._grid,
                         command=lambda: self._schedule(False)).pack(side="right", padx=2)
-        for _t, _v in (("Skala (R)", "scale"), ("Rotasi (E)", "rotate"), ("Geser (W)", "move")):
+        for _t, _v in ((tr_("Skala (R)"), "scale"), (tr_("Rotasi (E)"), "rotate"), (tr_("Geser (W)"), "move")):
             ttk.Radiobutton(top, text=_t, value=_v, variable=self._tool,
                             command=self._redraw_overlay).pack(side="right", padx=2)
         self.note = tk.StringVar(value="")
@@ -920,12 +1835,12 @@ class PreviewPanel(ttk.Frame):
         # Editor Transform Unity (local position / Euler rotation / local scale).
         self._tf_pid = None
         self._tf_vars = {}
-        self.tfbar = ttk.LabelFrame(self, text="Transform GameObject (lokal)")
+        self.tfbar = ttk.LabelFrame(self, text=tr_("Transform GameObject (lokal)"))
         self.tfbar.pack(fill="x", padx=4, pady=(0, 4))
         self._tf_entries = {}
-        for row, (label, keys) in enumerate((("Posisi", ("px", "py", "pz")),
-                                              ("Rotasi °", ("rx", "ry", "rz")),
-                                              ("Skala", ("sx", "sy", "sz")))):
+        for row, (label, keys) in enumerate(((tr_("Posisi"), ("px", "py", "pz")),
+                                              (tr_("Rotasi °"), ("rx", "ry", "rz")),
+                                              (tr_("Skala"), ("sx", "sy", "sz")))):
             ttk.Label(self.tfbar, text=label, width=10).grid(row=row, column=0, sticky="w", padx=(4, 2), pady=1)
             for col, key in enumerate(keys, start=1):
                 var = tk.StringVar(value="0" if key[0] != "s" else "1")
@@ -934,12 +1849,12 @@ class PreviewPanel(ttk.Frame):
                 ent.grid(row=row, column=col, sticky="ew", padx=2, pady=1)
                 ent.bind("<Return>", self._apply_transform_ui)
                 self._tf_entries[key] = ent
-        ttk.Button(self.tfbar, text="Terapkan", command=self._apply_transform_ui).grid(
+        ttk.Button(self.tfbar, text=tr_("Terapkan"), command=self._apply_transform_ui).grid(
             row=0, column=4, rowspan=3, sticky="ns", padx=5, pady=2)
         self.tfbar.columnconfigure(1, weight=1)
         self.tfbar.columnconfigure(2, weight=1)
         self.tfbar.columnconfigure(3, weight=1)
-        self.btn_dep = ttk.Button(self, text="Buka dependency yang belum terbuka",
+        self.btn_dep = ttk.Button(self, text=tr_("Buka dependency yang belum terbuka"),
                                   command=self._open_deps)
 
         self.nb = ttk.Notebook(self)
@@ -1080,7 +1995,7 @@ class PreviewPanel(ttk.Frame):
                     self.missing_mesh |= new
                     self.missing -= new
                     if not new:
-                        self.errors.append("mesh #%s tidak ada di file" % t["m_Mesh"]["m_PathID"])
+                        self.errors.append(tr_("mesh #%s tidak ada di file") % t["m_Mesh"]["m_PathID"])
                 mesh = r or mesh
             if n in REND_TYPES:
                 # Renderer boleh tidak punya material. Jangan biarkan itu
@@ -1117,7 +2032,7 @@ class PreviewPanel(ttk.Frame):
         tex = read_obj(ref[0][ref[1]])
         img = tex.image
         if img is None:
-            raise RuntimeError("tidak bisa didecode")
+            raise RuntimeError(tr_("tidak bisa didecode"))
         fmt = getattr(tex, "m_TextureFormat", "")
         fmt = getattr(fmt, "name", fmt)
         res = (img.convert("RGBA"), str(fmt))
@@ -1195,7 +2110,7 @@ class PreviewPanel(ttk.Frame):
             except Exception as e:
                 # Ignore a broken component/GameObject, not the whole preview tree.
                 mesh, mats, tfp = None, [], None
-                self.errors.append("GameObject #%s dilewati: %s" % (g, str(e)[:65]))
+                self.errors.append(tr_("GameObject #%s dilewati: %s") % (g, str(e)[:65]))
             if tfp is not None:
                 try:
                     tr = app.tt(tfp)
@@ -1216,7 +2131,7 @@ class PreviewPanel(ttk.Frame):
                 try:
                     walk(c, M2, t2, depth + 1)
                 except Exception as e:
-                    self.errors.append("Child #%s dilewati: %s" % (c, str(e)[:55]))
+                    self.errors.append(tr_("Child #%s dilewati: %s") % (c, str(e)[:55]))
                     continue
 
         walk(owner, np.eye(3), np.zeros(3), 0)
@@ -1262,7 +2177,7 @@ class PreviewPanel(ttk.Frame):
             try:
                 P, T, Nn, subs = self._mesh(mesh_ref)
                 if not subs or len(P) == 0:
-                    self.errors.append("mesh %s kosong (tanpa face)" % self._asset_name(mesh_ref))
+                    self.errors.append(tr_("mesh %s kosong (tanpa face)") % self._asset_name(mesh_ref))
                     continue
                 M, t = part.get("M", np.eye(3)), part.get("t", np.zeros(3))
                 V = P.copy()
@@ -1294,7 +2209,7 @@ class PreviewPanel(ttk.Frame):
                             ti, sc, off = self._mat_texture(mat, texlist, texidx)
                         except Exception as e:
                             ti, sc, off = -1, (1.0, 1.0), (0.0, 0.0)
-                            self.errors.append("material mesh %s: %s (warna default)" %
+                            self.errors.append(tr_("material mesh %s: %s (warna default)") %
                                                (self._asset_name(mesh_ref), str(e)[:60]))
                         if len(T):
                             it = np.clip(np.where(it < 0, 0, it), 0, len(T) - 1)
@@ -1320,12 +2235,12 @@ class PreviewPanel(ttk.Frame):
                         _ow = part.get("owner")
                         owners.append(np.full(len(iv), int(_ow) if _ow is not None else -1, dtype=np.int64))
                     except Exception as e:
-                        self.errors.append("submesh %s dilewati: %s" %
+                        self.errors.append(tr_("submesh %s dilewati: %s") %
                                            (self._asset_name(mesh_ref), str(e)[:65]))
                         continue
             except Exception as e:
                 # Critical: skip only this mesh; continue rendering all other parts.
-                self.errors.append("mesh %s dilewati: %s" %
+                self.errors.append(tr_("mesh %s dilewati: %s") %
                                    (self._asset_name(mesh_ref), str(e)[:90]))
                 continue
         if not tris:
@@ -1416,7 +2331,7 @@ class PreviewPanel(ttk.Frame):
                 self._tf_entries[key].configure(state="normal")
         except Exception as e:
             self.note.set((self.note.get() + "\n" if self.note.get() else "") +
-                          "Transform tidak bisa dibaca: " + str(e)[:100])
+                          tr_("Transform tidak bisa dibaca: ") + str(e)[:100])
 
     def _apply_root_transform_to_geo(self):
         """Apply selected root Transform to preview geometry while keeping the camera framed.
@@ -1535,7 +2450,7 @@ class PreviewPanel(ttk.Frame):
             for ref, tree, old in done:
                 tree.update(old)
                 ref[0][ref[1]].save_typetree(tree)
-            self.note.set("Transform grup gagal: " + str(e)[:140])
+            self.note.set(tr_("Transform grup gagal: ") + str(e)[:140])
             self.redraw()
             return
         self._transform_undo.append((None, [(r, o) for r, _tr, o, _n in plan], None, None))
@@ -1562,7 +2477,7 @@ class PreviewPanel(ttk.Frame):
             for (objs, tfp), old in items:
                 d = app._doc_of(objs)
                 if d is None:
-                    raise RuntimeError("file-nya sudah ditutup")
+                    raise RuntimeError(tr_("file-nya sudah ditutup"))
                 tree = app.tt_in(d, tfp)
                 for k, v in old.items():
                     tree[k] = dict(v)
@@ -1570,7 +2485,7 @@ class PreviewPanel(ttk.Frame):
                 done.append(((objs, tfp), tree))
             self._group_commit(done)
         except Exception as e:
-            self.note.set("Undo gagal: " + str(e)[:120])
+            self.note.set(tr_("Undo gagal: ") + str(e)[:120])
 
     def _apply_transform_ui(self, _event=None, rebuild=True, extra=None):
         app = self.app
@@ -1580,7 +2495,7 @@ class PreviewPanel(ttk.Frame):
         try:
             vals = {k: float(v.get().strip().replace(",", ".")) for k, v in self._tf_vars.items()}
         except ValueError:
-            self.note.set("Transform gagal: semua kolom harus berisi angka.")
+            self.note.set(tr_("Transform gagal: semua kolom harus berisi angka."))
             return "break"
         tree = app.tt(tfpid)
         old = {k: dict(tree.get(k) or {}) for k in ("m_LocalPosition", "m_LocalRotation", "m_LocalScale")}
@@ -1600,7 +2515,7 @@ class PreviewPanel(ttk.Frame):
                 app.all_objs[tfpid].save_typetree(tree)
             except Exception:
                 pass
-            self.note.set("Transform gagal disimpan: " + str(e)[:140])
+            self.note.set(tr_("Transform gagal disimpan: ") + str(e)[:140])
             return "break"
         try:
             app._set_dirty(True)
@@ -1612,12 +2527,12 @@ class PreviewPanel(ttk.Frame):
         # Data mesh tidak berubah, jadi _mesh_cache dipertahankan (export OBJ itu yang paling berat).
         self._gl_dirty = True
         self.refresh()
-        self.note.set("Transform diperbarui realtime di preview. Tekan Save utama untuk menulis ke file.")
+        self.note.set(tr_("Transform diperbarui realtime di preview. Tekan Save utama untuk menulis ke file."))
         return "break"
 
     def _undo_transform(self, _event=None):
         if not self._transform_undo or self._tf_pid is None:
-            self.note.set("Belum ada perubahan Transform untuk di-undo.")
+            self.note.set(tr_("Belum ada perubahan Transform untuk di-undo."))
             return "break"
         tfpid, snapshot, extra, objs = self._transform_undo.pop()
         if tfpid is None:                       # undo grup (multi-select)
@@ -1625,7 +2540,7 @@ class PreviewPanel(ttk.Frame):
             return "break"
         if tfpid != self._tf_pid or objs is not self.app.all_objs:
             self._transform_undo.append((tfpid, snapshot, extra, objs))
-            self.note.set("Pilih lagi objek yang diubah terakhir, lalu Ctrl+Z.")
+            self.note.set(tr_("Pilih lagi objek yang diubah terakhir, lalu Ctrl+Z."))
             return "break"
         try:
             tree = self.app.tt(tfpid)
@@ -1650,9 +2565,9 @@ class PreviewPanel(ttk.Frame):
             else:
                 self._gl_dirty = True
                 self.refresh()
-            self.note.set("Ctrl+Z: perubahan Transform terakhir dibatalkan.")
+            self.note.set(tr_("Ctrl+Z: perubahan Transform terakhir dibatalkan."))
         except Exception as exc:
-            self.note.set("Undo gagal: " + str(exc)[:120])
+            self.note.set(tr_("Undo gagal: ") + str(exc)[:120])
         return "break"
 
     def _scene_root_for(self, go):
@@ -1716,12 +2631,12 @@ class PreviewPanel(ttk.Frame):
         self._epoch += 1
         self.missing, self.errors, self._tt = set(), [], {}
         self.missing_mesh, self.mesh_comps = set(), 0
-        self._base_info = "Tidak ada mesh/texture untuk dipreview."
+        self._base_info = tr_("Tidak ada mesh/texture untuk dipreview.")
         job = dict(pid=pid, parts=[], walk_root=None, active=None)
         try:
             o = app.all_objs.get(pid)
             if o is None:
-                self._base_info = "Pilih GameObject, Mesh atau Texture2D."
+                self._base_info = tr_("Pilih GameObject, Mesh atau Texture2D.")
             else:
                 tn = o.type.name
                 here = (app.all_objs, pid)
@@ -1752,7 +2667,7 @@ class PreviewPanel(ttk.Frame):
                     job["active"] = active
         except Exception as e:
             self.geo, self.textures = None, []
-            self._base_info = "Preview gagal: %s" % str(e)[:150]
+            self._base_info = tr_("Preview gagal: %s") % str(e)[:150]
         # Pemuatan berat (baca hierarki, export mesh, decode texture) dijalankan bertahap
         # lewat after() supaya jendela tidak "Not Responding" dan bisa dibatalkan.
         tok = self._job
@@ -1776,12 +2691,12 @@ class PreviewPanel(ttk.Frame):
         except StopIteration:
             return
         self.config(cursor="watch")
-        txt = msg or "Memuat preview..."
+        txt = msg or tr_("Memuat preview...")
         self.info.set(txt)
         c = self.c3
         c.delete("all")
         c.create_text(max(c.winfo_width() // 2, 10), max(c.winfo_height() // 2, 10),
-                      fill="#bbbbbb", text="Memuat preview...\n" + txt, justify="center")
+                      fill="#bbbbbb", text=tr_("Memuat preview...\n") + txt, justify="center")
         self.after(1, lambda: self._pump(tok, gen))
 
     # ------------------------------------------------------------ referensi (body dll)
@@ -1827,7 +2742,7 @@ class PreviewPanel(ttk.Frame):
                 # posisi root diabaikan: root referensi ditaruh di titik offset
                 t2 = t if is_root else t + M @ np.array([lp["x"], lp["y"], lp["z"]])
             except Exception as e:
-                self.errors.append("referensi #%s dilewati: %s" % (g, str(e)[:60]))
+                self.errors.append(tr_("referensi #%s dilewati: %s") % (g, str(e)[:60]))
                 continue
             if mesh:
                 parts.append(dict(mesh=mesh, M=M2, t=t2, mats=mats, owner=-1, selected=False))
@@ -1855,10 +2770,10 @@ class PreviewPanel(ttk.Frame):
             fn = os.path.basename(d["path"] or "")
             rows += [(name, pid, d["path"], fn) for name, pid in self._roots_of(d)]
         if not rows:
-            messagebox.showinfo("Referensi", "Buka dulu file body bus-nya.")
+            messagebox.showinfo(tr_("Referensi"), tr_("Buka dulu file body bus-nya."))
             return
         w = tk.Toplevel(self)
-        w.title("Referensi di preview (tidak ikut disimpan)")
+        w.title(tr_("Referensi di preview (tidak ikut disimpan)"))
         w.transient(app)
         lb = tk.Listbox(w, width=80, height=14, exportselection=False)
         lb.pack(fill="both", expand=True, padx=8, pady=8)
@@ -1869,7 +2784,7 @@ class PreviewPanel(ttk.Frame):
                 lb.see(i)
         bar = ttk.Frame(w, padding=8)
         bar.pack(fill="x")
-        ttk.Label(bar, text="Geser referensi X Y Z:").pack(side="left")
+        ttk.Label(bar, text=tr_("Geser referensi X Y Z:")).pack(side="left")
         vals = [tk.StringVar(value=fmt_num(v)) for v in (self.ref[2] if self.ref else (0, 0, 0))]
         for v in vals:
             ttk.Entry(bar, textvariable=v, width=8).pack(side="left", padx=2)
@@ -1881,7 +2796,7 @@ class PreviewPanel(ttk.Frame):
             try:
                 off = tuple(float(v.get().replace(",", ".")) for v in vals)
             except ValueError:
-                messagebox.showerror("Referensi", "Offset harus angka.", parent=w)
+                messagebox.showerror(tr_("Referensi"), tr_("Offset harus angka."), parent=w)
                 return
             self.set_ref((rows[sel[0]][2], rows[sel[0]][1], off))
 
@@ -1889,8 +2804,8 @@ class PreviewPanel(ttk.Frame):
             self.set_ref(None)
             w.destroy()
 
-        ttk.Button(bar, text="Hapus referensi", command=clear).pack(side="right")
-        ttk.Button(bar, text="Pasang", command=apply).pack(side="right", padx=6)
+        ttk.Button(bar, text=tr_("Hapus referensi"), command=clear).pack(side="right")
+        ttk.Button(bar, text=tr_("Pasang"), command=apply).pack(side="right", padx=6)
         lb.bind("<Double-Button-1>", lambda e: apply())
 
     def _walk_gen(self, owner, parts, poses):
@@ -1912,7 +2827,7 @@ class PreviewPanel(ttk.Frame):
                 mesh, mats, tfp = self._go_mesh_mats(*ref)
             except Exception as e:
                 mesh, mats, tfp = None, [], None
-                self.errors.append("GameObject #%s dilewati: %s" % (ref[1], str(e)[:65]))
+                self.errors.append(tr_("GameObject #%s dilewati: %s") % (ref[1], str(e)[:65]))
             if tfp is not None:
                 try:
                     tr = self._tree((ref[0], tfp))
@@ -1950,16 +2865,16 @@ class PreviewPanel(ttk.Frame):
         try:
             geo = self._build_geo(parts)
         except Exception as geo_error:
-            self.errors.append("preview material/texture path gagal: %s" % str(geo_error)[:90])
+            self.errors.append(tr_("preview material/texture path gagal: %s") % str(geo_error)[:90])
         if geo is None:
             geometry_only = [dict(p, mats=[]) for p in parts if p.get("mesh") is not None]
             if geometry_only:
                 try:
                     geo = self._build_geo(geometry_only)
                     if geo is not None:
-                        self.errors.append("Texture/material dilewati; mesh ditampilkan dengan warna default.")
+                        self.errors.append(tr_("Texture/material dilewati; mesh ditampilkan dengan warna default."))
                 except Exception as fallback_error:
-                    self.errors.append("fallback geometri gagal: %s" % str(fallback_error)[:90])
+                    self.errors.append(tr_("fallback geometri gagal: %s") % str(fallback_error)[:90])
         return geo
 
     def _job_gen(self, tok, job):
@@ -1975,7 +2890,7 @@ class PreviewPanel(ttk.Frame):
                 if entry is None:
                     wparts, poses = [], {}
                     for _ in self._walk_gen(wr, wparts, poses):
-                        yield "Membaca hierarki... (%d mesh)" % len(wparts)
+                        yield tr_("Membaca hierarki... (%d mesh)") % len(wparts)
                     wparts += self._ref_parts()
                     entry = dict(objs=app.host_objs, parts=wparts, poses=poses,
                                  geo=None, textures=[])
@@ -2006,7 +2921,7 @@ class PreviewPanel(ttk.Frame):
                             self._mesh(ref)
                         except Exception:
                             pass            # dilaporkan oleh _build_geo
-                    yield "Memuat mesh %d/%d" % (i + 1, n)
+                    yield tr_("Memuat mesh %d/%d") % (i + 1, n)
                     for mat in part.get("mats") or []:
                         mk = (id(mat[0]), mat[1].get("m_PathID"), mat[1].get("m_FileID"))
                         if mk in seen_m:
@@ -2016,8 +2931,8 @@ class PreviewPanel(ttk.Frame):
                             self._warm_mat(mat)
                         except Exception:
                             pass
-                        yield "Memuat texture... (mesh %d/%d)" % (i + 1, n)
-                yield "Membangun geometri..."
+                        yield tr_("Memuat texture... (mesh %d/%d)") % (i + 1, n)
+                yield tr_("Membangun geometri...")
                 self.geo = self._build_geo_safe(parts)
                 if entry is not None and self.geo is not None:
                     base = self.geo                      # semua segitiga terpilih = dasar cache
@@ -2027,7 +2942,7 @@ class PreviewPanel(ttk.Frame):
                                                      np.fromiter(job["active"], dtype=np.int64)))
         except Exception as e:
             self.geo = None
-            self._base_info = "Preview gagal: %s" % str(e)[:150]
+            self._base_info = tr_("Preview gagal: %s") % str(e)[:150]
         finally:
             if tok == self._job:
                 self._finish_refresh(job)
@@ -2037,7 +2952,7 @@ class PreviewPanel(ttk.Frame):
         self.config(cursor="")
         self._geo_transform_base = None
         if self.geo is not None:
-            self._base_info = "%d segitiga, %d texture" % (len(self.geo["tri"]),
+            self._base_info = tr_("%d segitiga, %d texture") % (len(self.geo["tri"]),
                                                            len(self.geo["tex"]))
             self._gl_dirty = True
         elif self.textures:
@@ -2048,8 +2963,8 @@ class PreviewPanel(ttk.Frame):
         if self.geo is None and self.textures == []:
             if self.mesh_comps == 0 and pid in app.all_objs and \
                     app.all_objs[pid].type.name not in ("Mesh", "Texture2D", "Material"):
-                notes.append("GameObject ini dan anak-anaknya tidak punya MeshFilter/"
-                             "SkinnedMeshRenderer. Coba klik GameObject lain.")
+                notes.append(tr_("GameObject ini dan anak-anaknya tidak punya MeshFilter/"
+                             "SkinnedMeshRenderer. Coba klik GameObject lain."))
         self.note.set("\n".join(notes))
         keep, self._keep_view = self._keep_view, None
         if keep and self.geo is not None and keep[0] == self._view_key:
@@ -2058,12 +2973,12 @@ class PreviewPanel(ttk.Frame):
             self.zoom = max(0.05, min(50.0, self.zoom * float(self.geo["radius"]) / keep[2]))
         self._load_transform_ui()
         if self._group:
-            self.note.set("%d objek dipilih: gizmo menggerakkan semuanya. "
-                          "Kolom Transform cuma untuk objek aktif." % len(self._group))
+            self.note.set(tr_("%d objek dipilih: gizmo menggerakkan semuanya. "
+                          "Kolom Transform cuma untuk objek aktif.") % len(self._group))
         if not self._scene_mode:
             self._apply_root_transform_to_geo()
         self.btn_dep.pack_forget()
-        self._no_tex = "Objek ini tidak punya texture yang bisa ditampilkan."
+        self._no_tex = tr_("Objek ini tidak punya texture yang bisa ditampilkan.")
         self.cmb["values"] = [t[0] for t in self.textures]
         if self.textures:
             self.cmb.current(0)
@@ -2620,7 +3535,7 @@ class PreviewPanel(ttk.Frame):
             Rl1 = Rp.T @ Au @ Rp @ quat_mat(g["q0"]["x"], g["q0"]["y"], g["q0"]["z"], g["q0"]["w"])
             eu = self._quat_to_euler_deg(mat_quat(Rl1))
             self._gz_set_fields(rx=eu[0], ry=eu[1], rz=eu[2])
-            msg = "Rotasi  %+.1f°" % math.degrees(acc)
+            msg = tr_("Rotasi  %+.1f°") % math.degrees(acc)
         else:  # scale_axis / scale_all
             if kind == "scale_axis":
                 t = self._line_param(O, axes[i], ro, rd)
@@ -2643,7 +3558,7 @@ class PreviewPanel(ttk.Frame):
                 A = A + (fs[k] - 1.0) * np.outer(axes[k], axes[k])
             ns = s0 * fs
             self._gz_set_fields(sx=ns[0], sy=ns[1], sz=ns[2])
-            msg = "Skala  %.3f" % f
+            msg = tr_("Skala  %.3f") % f
         self._live = {"A": A, "d": d}
         self._gz_msg = msg
         self._schedule(True)
@@ -2680,7 +3595,7 @@ class PreviewPanel(ttk.Frame):
         self._owner_pose = dict(P=pose["P"], Mw=Au @ pose["Mw"], pos=pose["pos"] + mx_vec(d))
         self._live = {"A": np.eye(3), "d": np.zeros(3)}
         self.redraw()
-        self.note.set("Transform diperbarui. Ctrl+Z untuk undo, Save utama untuk menulis ke file.")
+        self.note.set(tr_("Transform diperbarui. Ctrl+Z untuk undo, Save utama untuk menulis ke file."))
         return "break"
 
     def _pick_at(self, x, y):
@@ -2722,7 +3637,7 @@ class PreviewPanel(ttk.Frame):
         try:
             owner = self._pick_at(x, y)
         except Exception as ex:
-            self.note.set("Pilih objek gagal: " + str(ex)[:100])
+            self.note.set(tr_("Pilih objek gagal: ") + str(ex)[:100])
             return
         if owner is None:
             return                                    # klik ruang kosong: abaikan
@@ -2736,7 +3651,7 @@ class PreviewPanel(ttk.Frame):
         self._live = {"A": np.eye(3), "d": np.zeros(3)}
         self._load_transform_ui()
         self.redraw()
-        self.note.set("Transformasi dibatalkan.")
+        self.note.set(tr_("Transformasi dibatalkan."))
         return "break"
 
     # ------------------------------------------------------------- menu klik kanan
@@ -2786,12 +3701,12 @@ class PreviewPanel(ttk.Frame):
             name = self.app.tt(go).get("m_Name", "") or "#%d" % go
             ed = SlotEditor(self.app, self.app.docs[self.app.cur_doc], go)
         except Exception as ex:
-            self.note.set("Menu material gagal: %s" % str(ex)[:100])
+            self.note.set(tr_("Menu material gagal: %s") % str(ex)[:100])
             return "break"
         m.add_command(label=name, state="disabled")
         m.add_separator()
         if ed.rend is None:
-            m.add_command(label="(tidak punya renderer)", state="disabled")
+            m.add_command(label=tr_("(tidak punya renderer)"), state="disabled")
         else:
             m.add_command(label="Material & Texture...", command=lambda: self.app.material_panel(go))
             tris = ed.submeshes()
@@ -2800,10 +3715,10 @@ class PreviewPanel(ttk.Frame):
                 mat = ed.material(i)
                 prop = main_prop(read_tree(mat[1])) if mat else None
                 label = "Submesh %d: %s" % (i, read_tree(mat[1]).get("m_Name", "") if mat
-                                            else "(tanpa material)")
+                                            else tr_("(tanpa material)"))
                 sub.add_command(label=label, state="normal" if prop else "disabled",
                                 command=lambda i=i, p=prop: self.app.material_panel(go).replace(i, p))
-            m.add_cascade(label="Ganti texture cepat", menu=sub,
+            m.add_cascade(label=tr_("Ganti texture cepat"), menu=sub,
                           state="normal" if tris or ed.materials() else "disabled")
         try:
             m.tk_popup(e.x_root, e.y_root)
@@ -2818,7 +3733,7 @@ class PreviewPanel(ttk.Frame):
         if cw < 20 or ch < 20:
             return
         if self.geo is None:
-            c.create_text(cw // 2, ch // 2, fill="#999999", text="(tidak ada mesh)")
+            c.create_text(cw // 2, ch // 2, fill="#999999", text=tr_("(tidak ada mesh)"))
             return
         img = None
         if self._ensure_gl():
@@ -2844,8 +3759,8 @@ class PreviewPanel(ttk.Frame):
         mode = "GPU" if self._gl_mode else "software"
         extra = ""
         if not self._gl_mode:
-            extra = " (pip install moderngl untuk GPU)" if moderngl is None else \
-                " (GPU gagal: %s)" % self._gl_err
+            extra = tr_(" (pip install moderngl untuk GPU)") if moderngl is None else \
+                tr_(" (GPU gagal: %s)") % self._gl_err
         self.info.set("%s  [%s %s]%s" % (self._base_info, VERSION, mode, extra))
 
     def _schedule(self, fast):
@@ -3000,17 +3915,17 @@ class PreviewPanel(ttk.Frame):
                 self.timg_src = img
                 self.tex_text = "%dx%d  %s" % (img.width, img.height, fmt)
             except Exception as e:
-                self.tex_text = "Gagal decode texture: %s\n(ASTC/ETC/DXT butuh " \
-                                "pip install texture2ddecoder)" % str(e)[:200]
+                self.tex_text = tr_("Gagal decode texture: %s\n(ASTC/ETC/DXT butuh " \
+                                "pip install texture2ddecoder)") % str(e)[:200]
         self._apply_mode()
 
     def _apply_mode(self):
         img, m = self.timg_src, self.cmode.get()
         if img is None:
             self.timg = None
-        elif m == "Warna":
+        elif m == tr_("Warna"):
             self.timg = img.convert("RGB").convert("RGBA")
-        elif m == "Warna + alpha":
+        elif m == tr_("Warna + alpha"):
             self.timg = img
         else:
             ch = {"Alpha": 3, "R": 0, "G": 1, "B": 2}[m]
@@ -3028,7 +3943,7 @@ class PreviewPanel(ttk.Frame):
         if img is None:
             c.create_text(cw // 2, ch // 2, fill="#cc9999" if self.textures else "#999999",
                           width=cw - 20, justify="center",
-                          text=getattr(self, "tex_text", "") or "(tidak ada texture)")
+                          text=getattr(self, "tex_text", "") or tr_("(tidak ada texture)"))
             return
         iw, ih = img.size
         z = self.tz or min(cw / iw, ch / ih)
@@ -3161,7 +4076,7 @@ def parse_obj(path, scale=1.0, flip_x=True, flip_v=False):
                     tris.extend((a, b, c))
 
     if not P:
-        raise ValueError("File .obj tidak punya face/vertex.")
+        raise ValueError(tr_("File .obj tidak punya face/vertex."))
 
     if any(n is None for n in N):
         acc = [[0.0, 0.0, 0.0] for _ in P]
@@ -3429,9 +4344,9 @@ def _m3_apply(m, x, y, z):
             m[2][0] * x + m[2][1] * y + m[2][2] * z)
 
 
-DAE_RESET = "Reset rotasi (selalu tegak, rotasi node dibuang)"
-DAE_FOLLOW = "Ikuti rotasi node Blender (90 -> 0, 0 -> -90)"
-DAE_IGNORE = "Abaikan node (cara lama)"
+DAE_RESET = tr_("Reset rotasi (selalu tegak, rotasi node dibuang)")
+DAE_FOLLOW = tr_("Ikuti rotasi node Blender (90 -> 0, 0 -> -90)")
+DAE_IGNORE = tr_("Abaikan node (cara lama)")
 DAE_MODES = {DAE_RESET: "reset", DAE_FOLLOW: "follow", DAE_IGNORE: "ignore"}
 
 
@@ -3686,7 +4601,7 @@ def parse_dae(path, scale=1.0, flip_x=True, flip_v=False, node_mode="reset",
                 polys.ranges.append((name, start, len(polys)))
 
     if not P or not any(groups[n] for n in order):
-        raise ValueError("File .dae tidak punya geometry (triangles/polylist/polygons).")
+        raise ValueError(tr_("File .dae tidak punya geometry (triangles/polylist/polygons)."))
     if weighted:
         P, N, T, groups = _weighted_normals(P, T, polys, groups, sharp_deg, N)
     elif any(n is None for n in N):
@@ -3766,7 +4681,7 @@ def build_mesh_tree(tree, obj: ObjData):
     vd = tree.get("m_VertexData")
     if not vd or "m_Channels" not in vd:
         raise RuntimeError(
-            "Format mesh ini (Unity lama, < 2017.3) belum didukung oleh tool ini.")
+            tr_("Format mesh ini (Unity lama, < 2017.3) belum didukung oleh tool ini."))
 
     nverts = len(obj.positions)
     if np is not None:
@@ -3985,8 +4900,8 @@ def delete_assets(target, sfiles, del_ids, renumber):
             if dropped or moved:
                 pending.append((sf, o, tree))
     if failed:
-        raise RuntimeError("Ada objek yang tidak bisa dibaca, jadi referensinya tidak bisa "
-                           "diperbarui dengan aman:\n" + "\n".join(failed[:8]))
+        raise RuntimeError(tr_("Ada objek yang tidak bisa dibaca, jadi referensinya tidak bisa "
+                           "diperbarui dengan aman:\n") + "\n".join(failed[:8]))
 
     backup = [(o, o.data) for _, o, _ in pending]
     try:
@@ -4103,7 +5018,7 @@ class Plugin:
         raise NotImplementedError
 
 
-ASLI = "(sama seperti asli)"
+ASLI = tr_("(sama seperti asli)")
 
 
 def tex_format_name(v):
@@ -4149,29 +5064,29 @@ class _MeshImportBase(Plugin):
         if interactive:
             warn = []
             if tree.get("m_Skin") or tree.get("m_BindPose"):
-                warn.append("Mesh asli adalah skinned (punya bone). Hasilnya jadi statis dan "
-                            "bisa rusak/hilang di game.")
+                warn.append(tr_("Mesh asli adalah skinned (punya bone). Hasilnya jadi statis dan "
+                            "bisa rusak/hilang di game."))
             if len(d.submeshes) != len(tree.get("m_SubMeshes", [])):
-                warn.append("Jumlah submesh %s (%d) beda dengan mesh asli (%d). Slot "
-                            "material bisa tidak cocok."
+                warn.append(tr_("Jumlah submesh %s (%d) beda dengan mesh asli (%d). Slot "
+                            "material bisa tidak cocok.")
                             % (ext, len(d.submeshes), len(tree.get("m_SubMeshes", []))))
             if confirm_target:
-                warn.insert(0, "Import '%s' ke mesh '%s' (#%d)?"
+                warn.insert(0, tr_("Import '%s' ke mesh '%s' (#%d)?")
                             % (os.path.basename(path), tree.get("m_Name", ""), o.path_id))
-            if warn and not app.ask("Konfirmasi", "\n\n".join(warn) + "\n\nLanjut?"):
+            if warn and not app.ask(tr_("Konfirmasi"), "\n\n".join(warn) + tr_("\n\nLanjut?")):
                 raise UserCancel()
         tree = build_mesh_tree(tree, d)
         new_name = os.path.splitext(os.path.basename(path))[0] if interactive else None
         if new_name:
             tree["m_Name"] = new_name
         o.save_typetree(tree)
-        return new_name, "mesh %d diganti dengan %s (%d vertex, %d submesh)" % (
+        return new_name, tr_("mesh %d diganti dengan %s (%d vertex, %d submesh)") % (
             o.path_id, os.path.basename(path), len(d.positions), len(d.submeshes))
 
 
 class ObjMeshPlugin(_MeshImportBase):
     name = "Model OBJ (.obj)"
-    description = "Import / export Wavefront OBJ"
+    description = tr_("Import / export Wavefront OBJ")
     default_ext = ".obj"
     import_exts = (".obj",)
     import_filetypes = [("Wavefront OBJ", "*.obj")]
@@ -4200,7 +5115,7 @@ class DaeMeshPlugin(_MeshImportBase):
     can_export = False
 
     def export_asset(self, app, obj, path):
-        raise RuntimeError("Export ke .dae belum didukung. Pakai plugin Model OBJ untuk export.")
+        raise RuntimeError(tr_("Export ke .dae belum didukung. Pakai plugin Model OBJ untuk export."))
 
     def parse(self, app, path):
         return parse_dae(path, app.get_dae_scale(), app.dae_flip_x.get(), app.dae_flip_v.get(),
@@ -4208,8 +5123,8 @@ class DaeMeshPlugin(_MeshImportBase):
                          app.dae_weighted.get(), app.get_dae_sharp())
 
 
-ASTC_Q = {"Cepat": 10, "Sedang (disarankan)": 60, "Bagus": 90, "Maksimal (sangat lambat)": 100}
-ASTC_DEFAULT = "Sedang (disarankan)"
+ASTC_Q = {tr_("Cepat"): 10, tr_("Sedang (disarankan)"): 60, tr_("Bagus"): 90, tr_("Maksimal (sangat lambat)"): 100}
+ASTC_DEFAULT = tr_("Sedang (disarankan)")
 
 
 def set_astc_quality(q):
@@ -4239,12 +5154,12 @@ def set_astc_quality(q):
 
 
 class Texture2DPlugin(Plugin):
-    name = "Texture (gambar)"
+    name = tr_("Texture (gambar)")
     type_name = "Texture2D"
     description = "Import / export Texture2D <-> PNG/JPG/BMP/TGA/WEBP"
     default_ext = ".png"
     import_exts = (".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff", ".webp")
-    import_filetypes = [("Gambar", "*.png *.jpg *.jpeg *.bmp *.tga *.tif *.tiff *.webp")]
+    import_filetypes = [(tr_("Gambar"), "*.png *.jpg *.jpeg *.bmp *.tga *.tif *.tiff *.webp")]
     export_filetypes = [("PNG", "*.png"), ("JPEG", "*.jpg *.jpeg"),
                         ("BMP", "*.bmp"), ("TGA", "*.tga")]
 
@@ -4271,11 +5186,11 @@ class Texture2DPlugin(Plugin):
         try:
             img = tex.image
         except Exception as e:
-            raise RuntimeError("Gagal decode texture format %s: %s\n(ASTC/ETC/DXT butuh paket "
-                               "texture2ddecoder; format Crunched belum tentu didukung.)"
+            raise RuntimeError(tr_("Gagal decode texture format %s: %s\n(ASTC/ETC/DXT butuh paket "
+                               "texture2ddecoder; format Crunched belum tentu didukung.)")
                                % (fmt_name, e))
         if img is None:
-            raise RuntimeError("Texture format %s tidak bisa didecode." % fmt_name)
+            raise RuntimeError(tr_("Texture format %s tidak bisa didecode.") % fmt_name)
         ext = os.path.splitext(path)[1].lower()
         if ext in (".jpg", ".jpeg") and img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
@@ -4288,7 +5203,7 @@ class Texture2DPlugin(Plugin):
                 nm = obj.peek_name() or ""
             except Exception:
                 nm = ""
-            if not app.ask("Konfirmasi", "Import '%s' ke texture '%s' (#%d)?"
+            if not app.ask(tr_("Konfirmasi"), tr_("Import '%s' ke texture '%s' (#%d)?")
                                          % (os.path.basename(path), nm, obj.path_id)):
                 raise UserCancel()
         img = Image.open(path)
@@ -4309,13 +5224,13 @@ class Texture2DPlugin(Plugin):
         if choice and not choice.startswith("("):
             fmt = getattr(TextureFormat, choice, None)
             if fmt is None:
-                raise ValueError("Format tidak dikenal: %s" % choice)
+                raise ValueError(tr_("Format tidak dikenal: %s") % choice)
             try:
                 self._apply(tex, img, fmt, mips)
             except Exception as e:
-                raise RuntimeError("Gagal meng-encode ke %s: %s\n\nASTC/ETC/DXT butuh paket "
+                raise RuntimeError(tr_("Gagal meng-encode ke %s: %s\n\nASTC/ETC/DXT butuh paket "
                                    "astc_encoder / etcpak. Atau pilih format lain "
-                                   "(Tools > Opsi import texture)." % (choice, e))
+                                   "(Tools > Opsi import texture).") % (choice, e))
             used = choice
         else:
             try:
@@ -4326,10 +5241,10 @@ class Texture2DPlugin(Plugin):
                     tex = read_obj(obj)
                     self._apply(tex, img, TextureFormat.RGBA32, mips)
                     used = "RGBA32"
-                    note = " (format asli %s gagal di-encode: %s)" % (old_fmt, first_err)
+                    note = tr_(" (format asli %s gagal di-encode: %s)") % (old_fmt, first_err)
                 except Exception:
                     raise first_err
-        return None, "texture %d diganti dengan %s (%dx%d, format %s)%s" % (
+        return None, tr_("texture %d diganti dengan %s (%dx%d, format %s)%s") % (
             obj.path_id, os.path.basename(path), img.width, img.height, used, note)
 
 
@@ -4364,7 +5279,7 @@ def load_plugins():
                         p = p()
                     plugins.append(p)
             except Exception as e:
-                errors.append("Plugin %s gagal dimuat: %s" % (fn, e))
+                errors.append(tr_("Plugin %s gagal dimuat: %s") % (fn, e))
     return plugins, errors
 
 
@@ -4376,19 +5291,19 @@ class NewValueDialog(tk.Toplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.title("Tambah item array")
+        self.title(tr_("Tambah item array"))
         self.transient(parent)
         self.resizable(False, False)
         self.result = None
         f = ttk.Frame(self, padding=12)
         f.pack(fill="both", expand=True)
-        ttk.Label(f, text="Array ini kosong, jadi tipe item harus dipilih.").grid(
+        ttk.Label(f, text=tr_("Array ini kosong, jadi tipe item harus dipilih.")).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        ttk.Label(f, text="Tipe:").grid(row=1, column=0, sticky="w")
+        ttk.Label(f, text=tr_("Tipe:")).grid(row=1, column=0, sticky="w")
         self.cmb = ttk.Combobox(f, values=self.TYPES, state="readonly", width=24)
         self.cmb.current(0)
         self.cmb.grid(row=1, column=1, sticky="we", pady=2)
-        ttk.Label(f, text="Nilai:").grid(row=2, column=0, sticky="w")
+        ttk.Label(f, text=tr_("Nilai:")).grid(row=2, column=0, sticky="w")
         self.ent = ttk.Entry(f, width=40)
         self.ent.grid(row=2, column=1, sticky="we", pady=2)
         self.ent.insert(0, "0")
@@ -4396,7 +5311,7 @@ class NewValueDialog(tk.Toplevel):
         bf = ttk.Frame(f)
         bf.grid(row=3, column=0, columnspan=2, sticky="e", pady=(10, 0))
         ttk.Button(bf, text="OK", command=self._ok).pack(side="left")
-        ttk.Button(bf, text="Batal", command=self.destroy).pack(side="left", padx=(6, 0))
+        ttk.Button(bf, text=tr_("Batal"), command=self.destroy).pack(side="left", padx=(6, 0))
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
         self.ent.focus_set()
@@ -4424,7 +5339,7 @@ class NewValueDialog(tk.Toplevel):
             else:
                 v = json.loads(s)
         except Exception as e:
-            messagebox.showerror("Nilai salah", str(e), parent=self)
+            messagebox.showerror(tr_("Nilai salah"), str(e), parent=self)
             return
         self.result = (v,)
         self.destroy()
@@ -4441,18 +5356,18 @@ class PathDialog(tk.Toplevel):
         self.result = None
         f = ttk.Frame(self, padding=12)
         f.pack(fill="both", expand=True)
-        ttk.Label(f, text="Path dependency (nama file, atau archive:/CAB-xxx/CAB-xxx "
-                          "untuk bundle):").grid(row=0, column=0, columnspan=3,
+        ttk.Label(f, text=tr_("Path dependency (nama file, atau archive:/CAB-xxx/CAB-xxx "
+                          "untuk bundle):")).grid(row=0, column=0, columnspan=3,
                                                  sticky="w", pady=(0, 6))
         self.var = tk.StringVar(value=initial)
         self.cmb = ttk.Combobox(f, textvariable=self.var, values=list(suggestions), width=62)
         self.cmb.grid(row=1, column=0, columnspan=2, sticky="we")
-        ttk.Button(f, text="Pilih file...", command=self._browse).grid(
+        ttk.Button(f, text=tr_("Pilih file..."), command=self._browse).grid(
             row=1, column=2, padx=(6, 0))
         bf = ttk.Frame(f)
         bf.grid(row=2, column=0, columnspan=3, sticky="e", pady=(10, 0))
         ttk.Button(bf, text="OK", command=self._ok).pack(side="left")
-        ttk.Button(bf, text="Batal", command=self.destroy).pack(side="left", padx=(6, 0))
+        ttk.Button(bf, text=tr_("Batal"), command=self.destroy).pack(side="left", padx=(6, 0))
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
         self.cmb.focus_set()
@@ -4460,14 +5375,14 @@ class PathDialog(tk.Toplevel):
         self.wait_window(self)
 
     def _browse(self):
-        p = filedialog.askopenfilename(parent=self, title="Pilih file dependency")
+        p = filedialog.askopenfilename(parent=self, title=tr_("Pilih file dependency"))
         if p:
             self.var.set(os.path.basename(p))
 
     def _ok(self):
         s = self.var.get().strip()
         if not s:
-            messagebox.showerror("Kosong", "Path tidak boleh kosong.", parent=self)
+            messagebox.showerror(tr_("Kosong"), tr_("Path tidak boleh kosong."), parent=self)
             return
         self.result = s
         self.destroy()
@@ -4661,8 +5576,8 @@ class SlotEditor:
     def revert(self, rec):
         for st, o, old, new in rec["changed"]:
             if o.data is not new:
-                raise RuntimeError("Objek #%d sudah diedit lagi sesudah operasi ini, "
-                                   "jadi tidak bisa di-undo otomatis." % o.path_id)
+                raise RuntimeError(tr_("Objek #%d sudah diedit lagi sesudah operasi ini, "
+                                   "jadi tidak bisa di-undo otomatis.") % o.path_id)
         for st, o, old, _new in rec["changed"]:
             o.data = old
             o.assets_file.mark_changed()
@@ -4753,7 +5668,7 @@ class SlotEditor:
         src_i = i if template is None else template
         mat = self.material(src_i)
         if not mat:
-            raise RuntimeError("Tidak ada material contoh untuk diklon. Pakai 'Ganti material...' dulu.")
+            raise RuntimeError(tr_("Tidak ada material contoh untuk diklon. Pakai 'Ganti material...' dulu."))
         new = self._clone(mat[0], mat[1])
         ptr = dict(self.materials()[src_i], m_PathID=new.path_id)
         self._set_slot(i, ptr)
@@ -4764,12 +5679,12 @@ class SlotEditor:
         tree = copy.deepcopy(read_tree(mat))
         slot = dict(texenv_items(tree)).get(prop)
         if slot is None:
-            raise RuntimeError("Material tidak punya properti texture %s." % prop)
+            raise RuntimeError(tr_("Material tidak punya properti texture %s.") % prop)
         ptr = slot["m_Texture"]
         tex = self.resolve(mst, ptr, mat)
         if ptr.get("m_PathID") and not tex:
-            raise RuntimeError("Texture asli ada di file yang belum terbuka. "
-                               "Buka dependency-nya dulu.")
+            raise RuntimeError(tr_("Texture asli ada di file yang belum terbuka. "
+                               "Buka dependency-nya dulu."))
         fid = ptr.get("m_FileID", 0)
         if not tex:                       # slot kosong: pinjam texture lain sebagai cetakan
             fid = 0
@@ -4782,7 +5697,7 @@ class SlotEditor:
             tex = next(((mst, o) for o in mst["all_objs"].values()
                         if o.type.name == "Texture2D" and o.assets_file is mat.assets_file), None)
         if not tex:
-            raise RuntimeError("Tidak ada Texture2D yang bisa dijadikan cetakan di file ini.")
+            raise RuntimeError(tr_("Tidak ada Texture2D yang bisa dijadikan cetakan di file ini."))
         new = self._clone(tex[0], tex[1])
         slot["m_Texture"] = {"m_FileID": fid, "m_PathID": new.path_id}
         self._write(mst, mat, tree)
@@ -4882,8 +5797,8 @@ class MaterialPanel(tk.Toplevel):
         bar.pack(fill="x")
         self.btn_undo = ttk.Button(bar, text="Undo", command=self.undo)
         self.btn_undo.pack(side="left")
-        ttk.Button(bar, text="Muat ulang", command=self.reload).pack(side="left", padx=6)
-        ttk.Button(bar, text="Tutup", command=self.destroy).pack(side="right")
+        ttk.Button(bar, text=tr_("Muat ulang"), command=self.reload).pack(side="left", padx=6)
+        ttk.Button(bar, text=tr_("Tutup"), command=self.destroy).pack(side="right")
         self.bind("<Control-z>", lambda e: self.undo())
 
     def show(self, go_pid):
@@ -4910,26 +5825,26 @@ class MaterialPanel(tk.Toplevel):
             ed = self.ed = SlotEditor(self.app, self.st, self.go)
             name = read_tree(self.st["all_objs"][self.go]).get("m_Name", "")
         except Exception as e:
-            self.head.config(text="Gagal membaca objek: %s" % e)
+            self.head.config(text=tr_("Gagal membaca objek: %s") % e)
             return
         if ed.rend is None:
-            self.head.config(text="%s tidak punya MeshRenderer / SkinnedMeshRenderer." % name)
+            self.head.config(text=tr_("%s tidak punya MeshRenderer / SkinnedMeshRenderer.") % name)
             self.warn.config(text="")
             return
         tris = ed.submeshes()
-        self.head.config(text="%s   |   %s #%d   |   %d submesh, %d slot material" % (
+        self.head.config(text=tr_("%s   |   %s #%d   |   %d submesh, %d slot material") % (
             name, ed.rend.type.name, ed.rend.path_id, len(tris), len(ed.materials())))
-        self.warn.config(text="Renderer ini static batched: urutan submesh di mesh gabungan "
-                              "bisa tidak sama dengan nomor slot." if ed.static_batched() else "")
+        self.warn.config(text=tr_("Renderer ini static batched: urutan submesh di mesh gabungan "
+                              "bisa tidak sama dengan nomor slot.") if ed.static_batched() else "")
         for i in range(ed.slot_count()):
             try:
                 self._row(i, tris)
             except Exception as e:
-                ttk.Label(self.rows, text="Slot %d gagal dibaca: %s" % (i, e)).pack(anchor="w")
+                ttk.Label(self.rows, text=tr_("Slot %d gagal dibaca: %s") % (i, e)).pack(anchor="w")
 
     def _row(self, i, tris):
         ed = self.ed
-        label = ("Submesh %d  (%d tris)" % (i, tris[i])) if i < len(tris) else "Slot ekstra %d" % i
+        label = ("Submesh %d  (%d tris)" % (i, tris[i])) if i < len(tris) else tr_("Slot ekstra %d") % i
         fr = ttk.LabelFrame(self.rows, text=label, padding=6)
         fr.pack(fill="x", pady=3)
         fr.columnconfigure(1, weight=1)
@@ -4942,14 +5857,14 @@ class MaterialPanel(tk.Toplevel):
         mat = ed.material(i)
         ptr = ed.materials()[i] if i < len(ed.materials()) else {}
         if not mat:
-            msg = "(kosong)" if not ptr.get("m_PathID") else \
-                "(material #%d ada di file yang belum terbuka)" % ptr["m_PathID"]
+            msg = tr_("(kosong)") if not ptr.get("m_PathID") else \
+                tr_("(material #%d ada di file yang belum terbuka)") % ptr["m_PathID"]
             ttk.Label(fr, text=msg).grid(row=0, column=1, sticky="w")
             btns = ttk.Frame(fr)
             btns.grid(row=1, column=1, sticky="w")
-            ttk.Button(btns, text="Tambah material",
+            ttk.Button(btns, text=tr_("Tambah material"),
                        command=lambda: self.add_material(i)).pack(side="left")
-            ttk.Button(btns, text="Ganti material...",
+            ttk.Button(btns, text=tr_("Ganti material..."),
                        command=lambda: self.pick_material(i)).pack(side="left", padx=4)
             if ptr.get("m_PathID"):
                 ttk.Button(btns, text="File ID (%d)..." % ptr.get("m_FileID", 0),
@@ -4957,7 +5872,7 @@ class MaterialPanel(tk.Toplevel):
             return
         mtree = read_tree(mat[1])
         ttk.Label(fr, text="%s  #%d%s" % (mtree.get("m_Name", ""), mat[1].path_id,
-                                          "  (dipakai bersama)" if ed.material_shared(i) else "")
+                                          tr_("  (dipakai bersama)") if ed.material_shared(i) else "")
                   ).grid(row=0, column=1, sticky="w")
         line = ttk.Frame(fr)
         line.grid(row=1, column=1, sticky="w")
@@ -4972,20 +5887,20 @@ class MaterialPanel(tk.Toplevel):
         cmb.bind("<<ComboboxSelected>>",
                  lambda e: (self._props.__setitem__(key, cmb.get()), self.schedule_reload()))
         tex = ed.texture(i, prop) if prop else None
-        tname = "(tidak ada texture)"
+        tname = tr_("(tidak ada texture)")
         if tex:
             tname = read_tree(tex[1]).get("m_Name", "") or "#%d" % tex[1].path_id
             self._thumb(thumb, tex)
         ttk.Label(line, text=tname[:28]).pack(side="left", padx=6)
         btns = ttk.Frame(fr)
         btns.grid(row=0, column=2, rowspan=2, sticky="e")
-        b = ttk.Button(btns, text="Ganti texture...", command=lambda: self.replace(i, prop))
+        b = ttk.Button(btns, text=tr_("Ganti texture..."), command=lambda: self.replace(i, prop))
         b.pack(side="left")
         if not prop:
             b.state(["disabled"])
-        ttk.Button(btns, text="Jadikan unik",
+        ttk.Button(btns, text=tr_("Jadikan unik"),
                    command=lambda: self.make_unique(i, prop)).pack(side="left", padx=4)
-        ttk.Button(btns, text="Ganti material...",
+        ttk.Button(btns, text=tr_("Ganti material..."),
                    command=lambda: self.pick_material(i)).pack(side="left")
         ttk.Button(btns, text="File ID (%d)..." % ptr.get("m_FileID", 0),
                    command=lambda: self.pick_file_id(i)).pack(side="left", padx=(4, 0))
@@ -5041,18 +5956,18 @@ class MaterialPanel(tk.Toplevel):
                 m = fn(ed)
                 ed.register_created()
                 return m
-            msg = self.app.run_busy("Memproses... (encode texture bisa lama)", job)
+            msg = self.app.run_busy(tr_("Memproses... (encode texture bisa lama)"), job)
         except Exception as e:
             ed.rollback()
             self._after_change()
-            messagebox.showerror(label + " gagal", str(e), parent=self)
-            self.app.say("GAGAL %s: %s" % (label, e))
+            messagebox.showerror(label + tr_(" gagal"), str(e), parent=self)
+            self.app.say(tr_("GAGAL %s: %s") % (label, e))
             return False
         finally:
             self.app.config(cursor="")
         self.undo_stack.append(ed.commit(label))
         self._after_change()
-        self.app.say("OK: %s%s. Jangan lupa Save All." % (label, " - " + msg if msg else ""))
+        self.app.say(tr_("OK: %s%s. Jangan lupa Save All.") % (label, " - " + msg if msg else ""))
         return True
 
     def _after_change(self):
@@ -5077,7 +5992,7 @@ class MaterialPanel(tk.Toplevel):
         try:
             self.ed.revert(rec)
         except Exception as e:
-            messagebox.showerror("Undo gagal", str(e), parent=self)
+            messagebox.showerror(tr_("Undo gagal"), str(e), parent=self)
             return
         self._after_change()
         self.app.say("Undo: %s" % rec["label"])
@@ -5093,15 +6008,15 @@ class MaterialPanel(tk.Toplevel):
         if j is None:
             self.pick_material(i)
             return
-        self.run("tambah material slot %d" % i, lambda ed: ed.new_material(i, template=j))
+        self.run(tr_("tambah material slot %d") % i, lambda ed: ed.new_material(i, template=j))
 
     def make_unique(self, i, prop):
         ed = self.ed
         need_mat = ed.material_shared(i)
         has_tex = bool(prop and ed.texture(i, prop))
         if not need_mat and not (has_tex and ed.texture_shared(i, prop)):
-            messagebox.showinfo("Sudah unik", "Material dan texture slot ini tidak dipakai "
-                                "di tempat lain.", parent=self)
+            messagebox.showinfo(tr_("Sudah unik"), tr_("Material dan texture slot ini tidak dipakai "
+                                "di tempat lain."), parent=self)
             return
 
         def op(e):
@@ -5109,15 +6024,15 @@ class MaterialPanel(tk.Toplevel):
                 e.new_material(i)
             if prop and e.texture(i, prop) and e.texture_shared(i, prop):
                 e.own_texture(i, prop)
-        self.run("jadikan unik slot %d" % i, op)
+        self.run(tr_("jadikan unik slot %d") % i, op)
 
     def replace(self, i, prop, path=None):
         ed = self.ed
         if not ed.material(i) or not prop:
             return
         path = path or filedialog.askopenfilename(
-            parent=self, title="Gambar untuk submesh %d (%s)" % (i, prop),
-            filetypes=list(Texture2DPlugin.import_filetypes) + [("Semua file", "*.*")])
+            parent=self, title=tr_("Gambar untuk submesh %d (%s)") % (i, prop),
+            filetypes=list(Texture2DPlugin.import_filetypes) + [(tr_("Semua file"), "*.*")])
         if not path:
             return
         has = ed.texture(i, prop) is not None
@@ -5125,9 +6040,9 @@ class MaterialPanel(tk.Toplevel):
         unique = False
         if shared_m or shared_t:
             r = messagebox.askyesnocancel(
-                "Dipakai bersama",
-                "Material/texture ini juga dipakai di tempat lain.\n\n"
-                "Ya = bikin salinan khusus slot ini\nTidak = ganti di semua pemakai",
+                tr_("Dipakai bersama"),
+                tr_("Material/texture ini juga dipakai di tempat lain.\n\n"
+                "Ya = bikin salinan khusus slot ini\nTidak = ganti di semua pemakai"),
                 parent=self)
             if r is None:
                 return
@@ -5139,7 +6054,7 @@ class MaterialPanel(tk.Toplevel):
             if not e.texture(i, prop) or (unique and e.texture_shared(i, prop)):
                 e.own_texture(i, prop)
             return e.import_image(i, prop, path)
-        self.run("ganti texture slot %d" % i, op)
+        self.run(tr_("ganti texture slot %d") % i, op)
 
     def pick_file_id(self, i):
         ed, st = self.ed, self.st
@@ -5148,26 +6063,26 @@ class MaterialPanel(tk.Toplevel):
         paths = [str(e.path) for e in (getattr(ed.rend.assets_file, "externals", None) or [])]
 
         w = tk.Toplevel(self)
-        w.title("File ID material slot %d" % i)
+        w.title(tr_("File ID material slot %d") % i)
         w.transient(self)
         ttk.Label(w, padding=(8, 8, 8, 2),
-                  text="PathID #%d tetap, cuma File ID yang diganti." % pid).pack(anchor="w")
+                  text=tr_("PathID #%d tetap, cuma File ID yang diganti.") % pid).pack(anchor="w")
         lb = tk.Listbox(w, width=84, height=min(16, max(4, len(paths) + 1)),
                         exportselection=False)
         lb.pack(fill="both", expand=True, padx=8)
         for fid in range(len(paths) + 1):
-            name = "file ini" if fid == 0 else paths[fid - 1].rsplit("/", 1)[-1]
+            name = tr_("file ini") if fid == 0 else paths[fid - 1].rsplit("/", 1)[-1]
             r = ed.resolve(st, {"m_FileID": fid, "m_PathID": pid}, ed.rend)
             if r and r[1].type.name == "Material":
                 what = "-> " + (self.app._peek_name(r[0], pid) or "(material)")
             elif r:
-                what = "#%d bukan Material" % pid
+                what = tr_("#%d bukan Material") % pid
             elif fid and self.app._resolve_ext(paths[fid - 1]) is None:
-                what = "(file belum terbuka)"
+                what = tr_("(file belum terbuka)")
             else:
-                what = "#%d tidak ada" % pid
+                what = tr_("#%d tidak ada") % pid
             lb.insert("end", "%d  %s   %s%s" % (fid, name, what,
-                                              "   (sekarang)" if fid == now else ""))
+                                              tr_("   (sekarang)") if fid == now else ""))
         if 0 <= now <= len(paths):
             lb.selection_set(now)
             lb.see(now)
@@ -5179,7 +6094,7 @@ class MaterialPanel(tk.Toplevel):
             fid = sel[0]
             w.destroy()
             if fid != now:
-                self.run("ganti File ID slot %d ke %d" % (i, fid),
+                self.run(tr_("ganti File ID slot %d ke %d") % (i, fid),
                          lambda e: e.set_file_id(i, fid))
 
         lb.bind("<Double-Button-1>", ok)
@@ -5187,8 +6102,8 @@ class MaterialPanel(tk.Toplevel):
         w.bind("<Escape>", lambda e: w.destroy())
         bar = ttk.Frame(w, padding=8)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Batal", command=w.destroy).pack(side="right")
-        ttk.Button(bar, text="Ganti", command=ok).pack(side="right", padx=6)
+        ttk.Button(bar, text=tr_("Batal"), command=w.destroy).pack(side="right")
+        ttk.Button(bar, text=tr_("Ganti"), command=ok).pack(side="right", padx=6)
         lb.focus_set()
 
     def pick_material(self, i):
@@ -5200,21 +6115,21 @@ class MaterialPanel(tk.Toplevel):
                 if o.type.name != "Material":
                     continue
                 if o.assets_file is sf:
-                    lab = "file ini"
+                    lab = tr_("file ini")
                 else:
                     lab = fn if len(fn) <= 16 else fn[:8] + "..." + fn[-4:]
                 found.append((self.app._peek_name(d, p), p, (d, p), di, lab))
         found.sort(key=lambda x: (x[3], x[1]))          # file ini dulu, lalu Path ID naik
         if not found:
-            messagebox.showinfo("Ganti material", "Tidak ada Material di semua file yang "
-                                "terbuka. Buka dulu file yang berisi materialnya.", parent=self)
+            messagebox.showinfo(tr_("Ganti material"), tr_("Tidak ada Material di semua file yang "
+                                "terbuka. Buka dulu file yang berisi materialnya."), parent=self)
             return
         ed, size = self.ed, 256
         cur = ed.material(i)
-        multi = any(f[4] != "file ini" for f in found)  # ada material di luar file ini?
+        multi = any(f[4] != tr_("file ini") for f in found)  # ada material di luar file ini?
 
         w = tk.Toplevel(self)
-        w.title("Ganti material slot %d" % i)
+        w.title(tr_("Ganti material slot %d") % i)
         w.transient(self)
         body = ttk.Frame(w, padding=8)
         body.pack(fill="both", expand=True)
@@ -5226,7 +6141,7 @@ class MaterialPanel(tk.Toplevel):
         ent.grid(row=0, column=0, columnspan=2, sticky="we", pady=(0, 4))
         cols = ("id", "name", "file") if multi else ("id", "name")
         lb = ttk.Treeview(body, columns=cols, show="headings", selectmode="browse", height=18)
-        for c, t, wd, an in (("id", "ID", 60, "e"), ("name", "Nama", 210, "w"),
+        for c, t, wd, an in (("id", "ID", 60, "e"), ("name", tr_("Nama"), 210, "w"),
                              ("file", "File", 110, "w")):
             if c in cols:
                 lb.heading(c, text=t, command=lambda c=c: resort(c))
@@ -5265,10 +6180,10 @@ class MaterialPanel(tk.Toplevel):
             prop = main_prop(tree)
             ptr = dict(texenv_items(tree)).get(prop, {}).get("m_Texture") if prop else None
             if not ptr or not ptr.get("m_PathID"):
-                return None, "Material ini tidak punya texture."
+                return None, tr_("Material ini tidak punya texture.")
             tex = ed.resolve(mdoc, ptr, mat)
             if not tex:
-                return None, "Texture ada di file yang belum terbuka."
+                return None, tr_("Texture ada di file yang belum terbuka.")
             img = self.app.preview._decode((tex[0]["all_objs"], tex[1].path_id))[0]
             name = read_tree(tex[1]).get("m_Name", "") or "#%d" % tex[1].path_id
             text = "%s\n%d x %d (%s)" % (name, img.width, img.height, prop)
@@ -5288,9 +6203,9 @@ class MaterialPanel(tk.Toplevel):
                     img, text = load(key)
                     cache[ck] = (ImageTk.PhotoImage(img, master=w) if img else None, text)
                 except Exception as e:
-                    cache[ck] = (None, "Preview gagal: %s" % str(e)[:120])
+                    cache[ck] = (None, tr_("Preview gagal: %s") % str(e)[:120])
             photo, text = cache[ck]
-            pic.config(image=photo or "", text="" if photo else "(tanpa preview)")
+            pic.config(image=photo or "", text="" if photo else tr_("(tanpa preview)"))
             info.config(text=text)
 
         def later(*_):
@@ -5316,7 +6231,7 @@ class MaterialPanel(tk.Toplevel):
                 cur_tag = is_current(f[2])
                 if cur_tag:
                     now = n
-                vals = (f[1], f[0] + ("   (dipakai)" if cur_tag else ""), f[4])
+                vals = (f[1], f[0] + (tr_("   (dipakai)") if cur_tag else ""), f[4])
                 lb.insert("", "end", iid=str(n), values=vals[:len(cols)],
                           tags=("cur",) if cur_tag else ())
             if shown:
@@ -5338,7 +6253,7 @@ class MaterialPanel(tk.Toplevel):
             key = selected()
             if key is not None:
                 w.destroy()
-                self.run("ganti material slot %d ke #%d" % (i, key[1]),
+                self.run(tr_("ganti material slot %d ke #%d") % (i, key[1]),
                          lambda e: e.assign(i, key[1], key[0]))
 
         q.trace_add("write", fill)
@@ -5352,8 +6267,8 @@ class MaterialPanel(tk.Toplevel):
         w.bind("<Escape>", lambda e: w.destroy())
         bar = ttk.Frame(w, padding=(8, 0, 8, 8))
         bar.pack(fill="x")
-        ttk.Button(bar, text="Batal", command=w.destroy).pack(side="right")
-        ttk.Button(bar, text="Ganti", command=ok).pack(side="right", padx=6)
+        ttk.Button(bar, text=tr_("Batal"), command=w.destroy).pack(side="right")
+        ttk.Button(bar, text=tr_("Ganti"), command=ok).pack(side="right", padx=6)
         fill()
         ent.focus_set()
 
@@ -5376,10 +6291,10 @@ class FileList(ttk.Labelframe):
     """Daftar file terbuka secara vertikal; antarmukanya meniru ttk.Notebook."""
 
     def __init__(self, parent):
-        super().__init__(parent, text="Daftar File", padding=(2, 2))
+        super().__init__(parent, text=tr_("Daftar File"), padding=(2, 2))
         self.all_var = tk.BooleanVar(value=False)
         self.on_select_all = None        # diisi App: fungsi(bool)
-        self.chk_all = ttk.Checkbutton(self, text="Pilih semua", variable=self.all_var,
+        self.chk_all = ttk.Checkbutton(self, text=tr_("Pilih semua"), variable=self.all_var,
                                        command=self._on_check)
         self.chk_all.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 2))
         self.lb = tk.Listbox(self, width=34, activestyle="none",
@@ -5506,7 +6421,7 @@ class FileList(ttk.Labelframe):
             i = self.lb.nearest(y)
             box = self.lb.bbox(i) if i >= 0 else None
             if not box or not box[1] <= y < box[1] + box[3]:
-                raise tk.TclError("bukan di atas item")
+                raise tk.TclError(tr_("bukan di atas item"))
             return i
         return int(what)
 
@@ -5536,7 +6451,7 @@ class App(_Base):
 
     def __init__(self):
         super().__init__()
-        self.title("Asset Repacker - Unity Repacker Asset")
+        self.title(tr_("Asset Repacker - Unity Repacker Asset"))
         try:
             base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
             self.iconbitmap(os.path.join(base, "logo.ico"))
@@ -5569,10 +6484,10 @@ class App(_Base):
         self.astc_q = tk.StringVar(value=ASTC_DEFAULT)
         self.search = tk.StringVar()
         self.gsearch = tk.StringVar()
-        self.type_filter = tk.StringVar(value="Semua tipe")
+        self.type_filter = tk.StringVar(value=tr_("Semua tipe"))
         self.all_search = tk.StringVar()
-        self.all_type_filter = tk.StringVar(value="Semua tipe")
-        self.status = tk.StringVar(value="Siap.")
+        self.all_type_filter = tk.StringVar(value=tr_("Semua tipe"))
+        self.status = tk.StringVar(value=tr_("Siap."))
 
         self.plugins, plugin_errors = load_plugins()
         self.host = None       # doc pemilik hierarki, kalau beda dari file yang diedit
@@ -5591,7 +6506,7 @@ class App(_Base):
         self.bind("<Control-w>", lambda e: self.close_doc(self.cur_doc))
         self.bind("<Control-f>", lambda e: self.search_all())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.say("Plugin aktif: %s" % ", ".join(p.name for p in self.plugins))
+        self.say(tr_("Plugin aktif: %s") % ", ".join(p.name for p in self.plugins))
         for er in plugin_errors:
             self.say(er)
 
@@ -5657,7 +6572,7 @@ class App(_Base):
         self.prop_paths = {}
         self._ctree_owner = None
         self.cur_pid = None
-        self.lbl_obj.config(text="(pilih asset di kiri)")
+        self.lbl_obj.config(text=tr_("(pilih asset di kiri)"))
 
     def _activate(self, d):
         """Ganti file yang DIEDIT tanpa mengganti hierarki / daftar file yang tampil."""
@@ -5700,9 +6615,9 @@ class App(_Base):
         self.prop_paths = {}
         self.rel_paths = {}
         self._ctree_owner = None
-        self.lbl_obj.config(text="(pilih asset di kiri)")
+        self.lbl_obj.config(text=tr_("(pilih asset di kiri)"))
         self.lbl_file.config(text=os.path.basename(self.path) if self.path
-                             else "(belum ada file)")
+                             else tr_("(belum ada file)"))
         if self.env is None:
             self.drop_hint.place(relx=0.5, rely=0.5, anchor="center")
         else:
@@ -5756,7 +6671,7 @@ class App(_Base):
     def show_all_files(self, on):
         """Select all di File List: tampilkan gabungan asset semua file."""
         if on:
-            self.lnb.add(self.tab_allfiles, text="Semua File")   # juga memunculkan lagi tab yang di-hide
+            self.lnb.add(self.tab_allfiles, text=tr_("Semua File"))   # juga memunculkan lagi tab yang di-hide
             self.lnb.select(self.tab_allfiles)
             self._setup_all_types()
             self.reload_allfiles()
@@ -5851,84 +6766,100 @@ class App(_Base):
     def _build_menu(self):
         mb = tk.Menu(self)
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Buka (bisa banyak file)...", accelerator="Ctrl+O",
+        m.add_command(label=tr_("Buka (bisa banyak file)..."), accelerator="Ctrl+O",
                       command=self.open_file)
-        m.add_command(label="Buka folder (semua file Unity di dalamnya)...",
+        m.add_command(label=tr_("Buka folder (semua file Unity di dalamnya)..."),
                       command=self.open_folder)
-        m.add_command(label="Buka dependency file ini yang belum terbuka",
+        m.add_command(label=tr_("Buka dependency file ini yang belum terbuka"),
                       command=lambda: self.open_missing_deps())
         m.add_separator()
-        m.add_command(label="Simpan", accelerator="Ctrl+S", command=self.save)
-        m.add_command(label="Simpan Sebagai...", command=self.save_as)
-        m.add_command(label="Simpan Semua", command=self.save_all)
-        m.add_command(label="Tutup file ini", accelerator="Ctrl+W",
+        m.add_command(label=tr_("Simpan"), accelerator="Ctrl+S", command=self.save)
+        m.add_command(label=tr_("Simpan Sebagai..."), command=self.save_as)
+        m.add_command(label=tr_("Simpan Semua"), command=self.save_all)
+        m.add_command(label=tr_("Tutup file ini"), accelerator="Ctrl+W",
                       command=lambda: self.close_doc(self.cur_doc))
         m.add_separator()
-        m.add_command(label="Keluar", command=self.on_close)
+        m.add_command(label=tr_("Keluar"), command=self.on_close)
         mb.add_cascade(label="File", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Impor ke asset terpilih...", command=self.import_selected)
-        m.add_command(label="Ekspor asset terpilih...", command=self.export_selected)
+        m.add_command(label=tr_("Impor ke asset terpilih..."), command=self.import_selected)
+        m.add_command(label=tr_("Ekspor asset terpilih..."), command=self.export_selected)
         m.add_separator()
-        m.add_command(label="Impor Raw ke asset terpilih...", command=self.import_raw)
-        m.add_command(label="Ekspor Raw asset terpilih...", command=self.export_raw)
+        m.add_command(label=tr_("Impor Raw ke asset terpilih..."), command=self.import_raw)
+        m.add_command(label=tr_("Ekspor Raw asset terpilih..."), command=self.export_raw)
         m.add_separator()
-        m.add_command(label="Kloning Material terpilih (+ texture-nya)",
+        m.add_command(label=tr_("Kloning Material terpilih (+ texture-nya)"),
                       command=self.clone_material)
         mb.add_cascade(label="Edit", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Buka semua field", command=lambda: self.expand_all(True))
-        m.add_command(label="Tutup semua field", command=lambda: self.expand_all(False))
-        m.add_command(label="Kembali", command=self.go_back)
+        m.add_command(label=tr_("Buka semua field"), command=lambda: self.expand_all(True))
+        m.add_command(label=tr_("Tutup semua field"), command=lambda: self.expand_all(False))
+        m.add_command(label=tr_("Kembali"), command=self.go_back)
         m.add_separator()
-        m.add_command(label="Dependensi file ini...", command=self.deps_dialog)
-        m.add_command(label="Cari di semua file terbuka...", accelerator="Ctrl+F",
+        m.add_command(label=tr_("Dependensi file ini..."), command=self.deps_dialog)
+        m.add_command(label=tr_("Cari di semua file terbuka..."), accelerator="Ctrl+F",
                       command=self.search_all)
-        mb.add_cascade(label="Tampilan", menu=m)
+        mb.add_cascade(label=tr_("Tampilan"), menu=m)
 
         m = tk.Menu(mb, tearoff=0)
         for pl in self.plugins:
             sm = tk.Menu(m, tearoff=0)
-            sm.add_command(label="Impor ke %s terpilih..." % pl.type_name,
+            sm.add_command(label=tr_("Impor ke %s terpilih...") % pl.type_name,
                            command=lambda pl=pl: self.plugin_import(pl))
             if pl.can_export:
-                sm.add_command(label="Ekspor %s terpilih..." % pl.type_name,
+                sm.add_command(label=tr_("Ekspor %s terpilih...") % pl.type_name,
                                command=lambda pl=pl: self.plugin_export(pl))
             sm.add_separator()
-            sm.add_command(label="Impor dari folder (cocokkan nama file)...",
+            sm.add_command(label=tr_("Impor dari folder (cocokkan nama file)..."),
                            command=lambda pl=pl: self.plugin_import_folder(pl))
             if pl.can_export:
-                sm.add_command(label="Ekspor semua %s ke folder..." % pl.type_name,
+                sm.add_command(label=tr_("Ekspor semua %s ke folder...") % pl.type_name,
                                command=lambda pl=pl: self.plugin_export_all(pl))
             m.add_cascade(label="%s  [%s]" % (pl.name, pl.type_name), menu=sm)
         m.add_separator()
-        m.add_command(label="Info folder plugin...", command=self.plugin_info)
+        m.add_command(label=tr_("Info folder plugin..."), command=self.plugin_info)
         mb.add_cascade(label="Plugin", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Opsi impor OBJ...", command=self.import_options)
-        m.add_command(label="Opsi impor DAE...", command=self.dae_options)
-        m.add_command(label="Opsi impor texture (format)...", command=self.texture_options)
-        m.add_command(label="Cari pemakai Mesh terpilih", command=self.find_users)
+        m.add_command(label=tr_("Opsi impor OBJ..."), command=self.import_options)
+        m.add_command(label=tr_("Opsi impor DAE..."), command=self.dae_options)
+        m.add_command(label=tr_("Opsi impor texture (format)..."), command=self.texture_options)
+        m.add_command(label=tr_("Cari pemakai Mesh terpilih"), command=self.find_users)
         mb.add_cascade(label="Tools", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Tentang", command=lambda: messagebox.showinfo(
-            "Tentang", "Asset Repacker\nDrag & drop: %s\nPlugin:\n  %s"
-            % (DND_MODE or "tidak aktif (pip install tkinterdnd2)",
+        m.add_command(label=tr_("Tentang"), command=lambda: messagebox.showinfo(
+            tr_("Tentang"), "Asset Repacker\nDrag & drop: %s\nPlugin:\n  %s"
+            % (DND_MODE or tr_("tidak aktif (pip install tkinterdnd2)"),
                "\n  ".join("%s [%s]" % (p.name, p.type_name) for p in self.plugins))))
-        mb.add_cascade(label="Bantuan", menu=m)
+        mb.add_cascade(label=tr_("Bantuan"), menu=m)
+        m = tk.Menu(mb, tearoff=0)
+        self.lang_var = tk.StringVar(value=LANG)
+        for code, label in (("id", "Bahasa Indonesia"), ("en", "English")):
+            m.add_radiobutton(label=label, value=code, variable=self.lang_var,
+                              command=self.set_language)
+        mb.add_cascade(label="Language / Bahasa", menu=m)
         self.config(menu=mb)
+
+    def set_language(self):
+        try:
+            with open(_lang_file(), "w", encoding="utf-8") as f:
+                f.write(self.lang_var.get())
+        except OSError as e:
+            messagebox.showerror("Language / Bahasa", str(e))
+            return
+        messagebox.showinfo("Language / Bahasa",
+                            "Restart the app to apply.\nTutup lalu buka lagi aplikasinya.")
 
     def plugin_info(self):
         d = plugins_dir()
         messagebox.showinfo(
-            "Folder plugin",
-            "Taruh file .py plugin di:\n\n%s\n\nFile harus punya daftar  PLUGINS = [...]  "
+            tr_("Folder plugin"),
+            tr_("Taruh file .py plugin di:\n\n%s\n\nFile harus punya daftar  PLUGINS = [...]  "
             "berisi instance subclass Plugin (lihat contoh di bagian atas skrip).\n"
-            "Restart aplikasi setelah menambah plugin." % d)
+            "Restart aplikasi setelah menambah plugin.") % d)
 
     def _tb(self, parent, text, cmd, pad=(0, 2)):
         b = ttk.Button(parent, text=text, command=cmd, style="Toolbar.TButton")
@@ -5942,29 +6873,29 @@ class App(_Base):
         # toolbar
         tb = ttk.Frame(self, padding=(6, 4))
         tb.pack(fill="x")
-        self._tb(tb, "Buka", self.open_file)
-        self._tb(tb, "Simpan", self.save)
-        self._tb(tb, "Simpan Semua", self.save_all)
+        self._tb(tb, tr_("Buka"), self.open_file)
+        self._tb(tb, tr_("Simpan"), self.save)
+        self._tb(tb, tr_("Simpan Semua"), self.save_all)
         self._sep(tb)
-        self._tb(tb, "Impor", self.import_selected)
-        self._tb(tb, "Ekspor", self.export_selected)
-        self._tb(tb, "Impor Raw", self.import_raw)
-        self._tb(tb, "Ekspor Raw", self.export_raw)
+        self._tb(tb, tr_("Impor"), self.import_selected)
+        self._tb(tb, tr_("Ekspor"), self.export_selected)
+        self._tb(tb, tr_("Impor Raw"), self.import_raw)
+        self._tb(tb, tr_("Ekspor Raw"), self.export_raw)
         self._sep(tb)
-        self._tb(tb, "\u29c9 Kloning Material", self.clone_material)
+        self._tb(tb, tr_("\u29c9 Kloning Material"), self.clone_material)
         self._sep(tb)
-        self._tb(tb, "Ikuti PPtr", self.follow_ptr)
-        self._tb(tb, "Kembali", self.go_back)
+        self._tb(tb, tr_("Ikuti PPtr"), self.follow_ptr)
+        self._tb(tb, tr_("Kembali"), self.go_back)
         self._sep(tb)
-        self._tb(tb, "Dependensi", self.deps_dialog)
-        self._tb(tb, "Cari Semua", self.search_all)
+        self._tb(tb, tr_("Dependensi"), self.deps_dialog)
+        self._tb(tb, tr_("Cari Semua"), self.search_all)
         # nama file sudah ada di title bar; label disimpan (tidak ditampilkan) supaya kode lama tetap jalan
-        self.lbl_file = ttk.Label(tb, text="(belum ada file)")
+        self.lbl_file = ttk.Label(tb, text=tr_("(belum ada file)"))
 
         # tab file yang terbuka
         self.tmenu = tk.Menu(self, tearoff=0)
-        self.tmenu.add_command(label="Simpan", command=self._save_ctx_doc)
-        self.tmenu.add_command(label="Tutup file ini",
+        self.tmenu.add_command(label=tr_("Simpan"), command=self._save_ctx_doc)
+        self.tmenu.add_command(label=tr_("Tutup file ini"),
                                command=lambda: self.close_doc(self._tab_ctx))
 
         # status bar + log (bawah)
@@ -5997,27 +6928,27 @@ class App(_Base):
         self.tab_hier = ttk.Frame(self.lnb)
         self.tab_allfiles = ttk.Frame(self.lnb)
         self.tab_related = ttk.Frame(self.lnb)
-        self.lnb.add(self.tab_assets, text="Daftar Asset")
-        self.lnb.add(self.tab_hier, text="Hierarki Scene")
+        self.lnb.add(self.tab_assets, text=tr_("Daftar Asset"))
+        self.lnb.add(self.tab_hier, text=tr_("Hierarki Scene"))
         self.lnb.bind("<<NotebookTabChanged>>", self.on_ltab)
 
         # asset list
         fb = ttk.Frame(self.tab_assets, padding=(0, 4))
         fb.pack(fill="x")
-        ttk.Label(fb, text="Tipe:").pack(side="left")
+        ttk.Label(fb, text=tr_("Tipe:")).pack(side="left")
         self.cmb_type = ttk.Combobox(fb, textvariable=self.type_filter, state="readonly",
-                                     width=22, values=["Semua tipe"])
+                                     width=22, values=[tr_("Semua tipe")])
         self.cmb_type.pack(side="left", padx=(4, 10))
         self.cmb_type.bind("<<ComboboxSelected>>", lambda e: self.reload_assets())
-        ttk.Label(fb, text="Cari:").pack(side="left")
+        ttk.Label(fb, text=tr_("Cari:")).pack(side="left")
         ttk.Entry(fb, textvariable=self.search, width=20).pack(side="left", padx=4)
 
         af = ttk.Frame(self.tab_assets)
         af.pack(fill="both", expand=True)
         cols = ("name", "type", "pid", "size")
         self.atree = ttk.Treeview(af, columns=cols, show="headings", selectmode="extended")
-        for c, t, w in (("name", "Nama", 260), ("type", "Tipe", 110),
-                        ("pid", "Path ID", 90), ("size", "Ukuran (byte)", 90)):
+        for c, t, w in (("name", tr_("Nama"), 260), ("type", tr_("Tipe"), 110),
+                        ("pid", "Path ID", 90), ("size", tr_("Ukuran (byte)"), 90)):
             self.atree.heading(c, text=t, command=lambda c=c: self.sort_by(c))
             self.atree.column(c, width=w, anchor="w")
         asb = ttk.Scrollbar(af, orient="vertical", command=self.atree.yview)
@@ -6027,8 +6958,8 @@ class App(_Base):
         self.atree.bind("<<TreeviewSelect>>", self.on_atree_select)
         self.atree.bind("<Button-3>", self.on_asset_menu)
         self.atree.bind("<Delete>", self.delete_selected_assets)
-        self.drop_hint = ttk.Label(af, text="Seret & lepas file .assets / .bundle ke sini\n"
-                                            "(boleh banyak file) atau File > Open",
+        self.drop_hint = ttk.Label(af, text=tr_("Seret & lepas file .assets / .bundle ke sini\n"
+                                            "(boleh banyak file) atau File > Open"),
                                    justify="center", foreground="#777777")
         self.drop_hint.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -6037,13 +6968,13 @@ class App(_Base):
         # hierarchy
         hb = ttk.Frame(self.tab_hier, padding=(0, 4))
         hb.pack(fill="x")
-        ttk.Label(hb, text="Cari nama:").pack(side="left")
+        ttk.Label(hb, text=tr_("Cari nama:")).pack(side="left")
         ttk.Entry(hb, textvariable=self.gsearch, width=26).pack(side="left", padx=4)
         gf = ttk.Frame(self.tab_hier)
         gf.pack(fill="both", expand=True)
         self.gtree = ttk.Treeview(gf, columns=("pid", "info"), show="tree headings",
                                   selectmode="extended")
-        self.gtree.heading("#0", text="Nama")
+        self.gtree.heading("#0", text=tr_("Nama"))
         self.gtree.heading("pid", text="Path ID")
         self.gtree.heading("info", text="Info")
         self.gtree.column("#0", width=300, minwidth=160, anchor="w", stretch=True)
@@ -6061,13 +6992,13 @@ class App(_Base):
         # semua file (gabungan asset dari semua file yang sudah dibuka / di-import)
         gfb = ttk.Frame(self.tab_allfiles, padding=(0, 4))
         gfb.pack(fill="x")
-        ttk.Label(gfb, text="Tipe:").pack(side="left")
+        ttk.Label(gfb, text=tr_("Tipe:")).pack(side="left")
         self.cmb_all_type = ttk.Combobox(gfb, textvariable=self.all_type_filter,
                                          state="readonly", width=18,
-                                         values=["Semua tipe"])
+                                         values=[tr_("Semua tipe")])
         self.cmb_all_type.pack(side="left", padx=(4, 10))
         self.cmb_all_type.bind("<<ComboboxSelected>>", lambda e: self.reload_allfiles())
-        ttk.Label(gfb, text="Cari:").pack(side="left")
+        ttk.Label(gfb, text=tr_("Cari:")).pack(side="left")
         ttk.Entry(gfb, textvariable=self.all_search, width=18).pack(side="left", padx=4)
         ttk.Button(gfb, text="Refresh", command=self.reload_allfiles).pack(
             side="left", padx=(8, 0))
@@ -6076,8 +7007,8 @@ class App(_Base):
         aaf.pack(fill="both", expand=True)
         acols = ("file", "name", "type", "pid")
         self.alltree = ttk.Treeview(aaf, columns=acols, show="headings", selectmode="browse")
-        for c, t, w in (("file", "File", 120), ("name", "Nama", 200),
-                        ("type", "Tipe", 100), ("pid", "Path ID", 70)):
+        for c, t, w in (("file", "File", 120), ("name", tr_("Nama"), 200),
+                        ("type", tr_("Tipe"), 100), ("pid", "Path ID", 70)):
             self.alltree.heading(c, text=t)
             self.alltree.column(c, width=w, anchor="w")
         aasb = ttk.Scrollbar(aaf, orient="vertical", command=self.alltree.yview)
@@ -6086,22 +7017,22 @@ class App(_Base):
         aasb.pack(side="left", fill="y")
         self.alltree.bind("<<TreeviewSelect>>", self.on_alltree_select)
         ttk.Label(self.tab_allfiles, foreground="#777777", justify="left", wraplength=260,
-                  text="Menampilkan asset dari semua file (.assets/.bundle) yang sedang "
-                       "terbuka sebagai tab, digabung jadi satu daftar. Klik untuk lompat."
+                  text=tr_("Menampilkan asset dari semua file (.assets/.bundle) yang sedang "
+                       "terbuka sebagai tab, digabung jadi satu daftar. Klik untuk lompat.")
                   ).pack(fill="x", padx=4, pady=(0, 4))
 
         # terkait: pratinjau gabungan GameObject -> Mesh -> Material -> Texture
         ttk.Label(self.tab_related, foreground="#777777", justify="left", wraplength=260,
                   padding=(0, 4),
-                  text="Pratinjau asset yang terhubung dengan asset yang sedang dipilih "
+                  text=tr_("Pratinjau asset yang terhubung dengan asset yang sedang dipilih "
                        "(mis. GameObject > komponen > Mesh > Material > Texture), "
-                       "sekaligus dalam satu pohon. Klik dua kali untuk lompat ke situ."
+                       "sekaligus dalam satu pohon. Klik dua kali untuk lompat ke situ.")
                   ).pack(fill="x")
         rf = ttk.Frame(self.tab_related)
         rf.pack(fill="both", expand=True)
         self.reltree = ttk.Treeview(rf, columns=("pid",), show="tree headings",
                                     selectmode="browse")
-        self.reltree.heading("#0", text="Nama / tipe")
+        self.reltree.heading("#0", text=tr_("Nama / tipe"))
         self.reltree.heading("pid", text="Path ID")
         self.reltree.column("#0", width=230, anchor="w")
         self.reltree.column("pid", width=80, anchor="w")
@@ -6114,12 +7045,12 @@ class App(_Base):
 
         # panel Komponen: selalu terlihat di bawah notebook kiri, bukan cuma di
         # Scene Hierarchy, jadi tetap muncul saat menjelajah dari Asset List / Semua File
-        compf = ttk.Labelframe(self.lpw, text="Komponen (dari GameObject asset yang dipilih)",
+        compf = ttk.Labelframe(self.lpw, text=tr_("Komponen (dari GameObject asset yang dipilih)"),
                                padding=(2, 2))
         self.lpw.add(compf, weight=0)     # batasnya bisa digeser naik/turun
         self.ctree = ttk.Treeview(compf, columns=("type", "pid"), show="headings",
                                   selectmode="browse", height=3)
-        self.ctree.heading("type", text="Komponen")
+        self.ctree.heading("type", text=tr_("Komponen"))
         self.ctree.heading("pid", text="Path ID")
         self.ctree.column("type", width=220, anchor="w", stretch=True)
         self.ctree.column("pid", width=80, anchor="w", stretch=False)
@@ -6138,19 +7069,19 @@ class App(_Base):
         self.preview = None
         if PreviewPanel is not None:
             self.preview = PreviewPanel(self.rnb, self, read_tree)
-            self.rnb.add(self.preview, text="Pratinjau")
+            self.rnb.add(self.preview, text=tr_("Pratinjau"))
         else:
-            self.after(500, lambda: self.say("Preview nonaktif: %s (pip install numpy pillow)"
+            self.after(500, lambda: self.say(tr_("Preview nonaktif: %s (pip install numpy pillow)")
                                              % _PREVIEW_ERR))
-        self.lbl_obj = ttk.Label(field_tab, text="(pilih asset di kiri)", padding=(6, 4, 0, 4))
+        self.lbl_obj = ttk.Label(field_tab, text=tr_("(pilih asset di kiri)"), padding=(6, 4, 0, 4))
         self.lbl_obj.pack(fill="x")
         pf = ttk.Frame(field_tab)
         pf.pack(fill="both", expand=True)
         self.props = ttk.Treeview(pf, columns=("value", "type"), show="tree headings",
                                   selectmode="browse")
         self.props.heading("#0", text="Field")
-        self.props.heading("value", text="Nilai")
-        self.props.heading("type", text="Tipe")
+        self.props.heading("value", text=tr_("Nilai"))
+        self.props.heading("type", text=tr_("Tipe"))
         self.props.column("#0", width=210, anchor="w")
         self.props.column("value", width=260, anchor="w")
         self.props.column("type", width=60, anchor="w")
@@ -6165,19 +7096,19 @@ class App(_Base):
 
         pb = ttk.Frame(field_tab, padding=(0, 4, 0, 4))
         pb.pack(fill="x")
-        ttk.Button(pb, text="Edit nilai", command=self.edit_prop).pack(side="left")
+        ttk.Button(pb, text=tr_("Edit nilai"), command=self.edit_prop).pack(side="left")
         ttk.Button(pb, text="+ Item", command=self.add_item).pack(side="left", padx=(6, 0))
-        ttk.Button(pb, text="Duplikat", command=self.dup_item).pack(side="left", padx=(6, 0))
-        ttk.Button(pb, text="Hapus", command=self.del_item).pack(side="left", padx=(6, 0))
+        ttk.Button(pb, text=tr_("Duplikat"), command=self.dup_item).pack(side="left", padx=(6, 0))
+        ttk.Button(pb, text=tr_("Hapus"), command=self.del_item).pack(side="left", padx=(6, 0))
         ttk.Button(pb, text="\u25B2", width=3, command=lambda: self.move_item(-1)
                    ).pack(side="left", padx=(6, 0))
         ttk.Button(pb, text="\u25BC", width=3, command=lambda: self.move_item(1)
                    ).pack(side="left", padx=(2, 0))
-        ttk.Button(pb, text="Kloning Material", command=self.clone_material
+        ttk.Button(pb, text=tr_("Kloning Material"), command=self.clone_material
                    ).pack(side="left", padx=(10, 0))
-        ttk.Button(pb, text="Buka semua", command=lambda: self.expand_all(True)
+        ttk.Button(pb, text=tr_("Buka semua"), command=lambda: self.expand_all(True)
                    ).pack(side="left", padx=(10, 0))
-        ttk.Button(pb, text="Tutup semua", command=lambda: self.expand_all(False)
+        ttk.Button(pb, text=tr_("Tutup semua"), command=lambda: self.expand_all(False)
                    ).pack(side="left", padx=(6, 0))
 
     def _init_left_sash(self):
@@ -6205,7 +7136,7 @@ class App(_Base):
             except BaseException as e:      # noqa: BLE001
                 box["e"] = e
         dlg = tk.Toplevel(self)
-        dlg.title("Memproses")
+        dlg.title(tr_("Memproses"))
         dlg.transient(self)
         dlg.resizable(False, False)
         dlg.protocol("WM_DELETE_WINDOW", lambda: None)
@@ -6247,7 +7178,7 @@ class App(_Base):
         try:
             return float(self.scale.get().replace(",", "."))
         except ValueError:
-            raise ValueError("Isi Scale (Tools > Opsi import OBJ) dengan angka.")
+            raise ValueError(tr_("Isi Scale (Tools > Opsi import OBJ) dengan angka."))
 
     def get_dae_sharp(self):
         try:
@@ -6259,29 +7190,29 @@ class App(_Base):
         try:
             return float(self.dae_scale.get().replace(",", "."))
         except ValueError:
-            raise ValueError("Isi Scale (Tools > Opsi import DAE) dengan angka.")
+            raise ValueError(tr_("Isi Scale (Tools > Opsi import DAE) dengan angka."))
 
     def _update_status(self):
         """Status bar = ringkasan keadaan (pesan kejadian masuk ke log)."""
         if not hasattr(self, "dnb"):
             return
         if not self.docs:
-            self.status.set("Siap. Belum ada file terbuka.")
+            self.status.set(tr_("Siap. Belum ada file terbuka."))
             return
-        parts = ["%d file terbuka" % len(self.docs)]
+        parts = [tr_("%d file terbuka") % len(self.docs)]
         if self.dnb.all_mode:
-            parts.append("menampilkan semua file")
+            parts.append(tr_("menampilkan semua file"))
         elif self.path:
-            parts.append("%s: %d objek" % (os.path.basename(self.path),
+            parts.append(tr_("%s: %d objek") % (os.path.basename(self.path),
                                             len(getattr(self, "all_objs", ()) or ())))
         if any(d.get("dirty") for d in self.docs) or self.dirty:
-            parts.append("ada perubahan belum disimpan")
+            parts.append(tr_("ada perubahan belum disimpan"))
         self.status.set("  \u2022  ".join(parts))
 
     def _update_title(self):
         self._update_status()
         name = os.path.basename(self.path) if self.path else ""
-        extra = " [%d file]" % len(self.docs) if len(self.docs) > 1 else ""
+        extra = tr_(" [%d file]") % len(self.docs) if len(self.docs) > 1 else ""
         self.title("Asset Repacker - %s%s%s" % (name + ("*" if self.dirty else ""),
                                           "" if name else "Unity Asset Extractor", extra))
 
@@ -6333,7 +7264,7 @@ class App(_Base):
                 self.after(10, lambda: self.on_drop(fl))
             windnd.hook_dropfiles(self, func=cb)
         else:
-            self.say("Drag & drop nonaktif. Pasang dengan:  pip install tkinterdnd2")
+            self.say(tr_("Drag & drop nonaktif. Pasang dengan:  pip install tkinterdnd2"))
 
     def plugin_for_ext(self, ext):
         ext = ext.lower()
@@ -6351,9 +7282,9 @@ class App(_Base):
             o = self._current_obj()
             if o is not None:
                 r = messagebox.askyesnocancel(
-                    "File .dat",
-                    "Import '%s' sebagai Raw ke %s '%s' (#%d)?\n\nYa = Import Raw\n"
-                    "Tidak = buka sebagai file Unity\nBatal = lewati file ini"
+                    tr_("File .dat"),
+                    tr_("Import '%s' sebagai Raw ke %s '%s' (#%d)?\n\nYa = Import Raw\n"
+                    "Tidak = buka sebagai file Unity\nBatal = lewati file ini")
                     % (os.path.basename(dats[0]), o.type.name, self.name_of(o.path_id), o.path_id))
                 if r is not None:
                     if r:
@@ -6374,21 +7305,21 @@ class App(_Base):
             self.open_paths(others)
         if imports:
             if self.env is None:
-                messagebox.showinfo("Belum ada file", "Drop file .assets / bundle dulu, "
-                                    "baru drop file yang mau di-import.")
+                messagebox.showinfo(tr_("Belum ada file"), tr_("Drop file .assets / bundle dulu, "
+                                    "baru drop file yang mau di-import."))
                 return
             if len(imports) > 1:
-                self.say("Beberapa file import di-drop; hanya yang pertama diproses. "
-                         "Untuk banyak file pakai Plugin > Import dari folder.")
+                self.say(tr_("Beberapa file import di-drop; hanya yang pertama diproses. "
+                         "Untuk banyak file pakai Plugin > Import dari folder."))
             pl, f = imports[0]
             self.plugin_import(pl, f, confirm_target=True)
 
     # ----------------------------------------------------------- Buka file
     def open_file(self):
         ps = filedialog.askopenfilenames(
-            title="Pilih satu atau lebih file .assets / bundle",
+            title=tr_("Pilih satu atau lebih file .assets / bundle"),
             filetypes=[("Unity assets", "*.assets *.bundle *.unity3d *.assetbundle *.resource"),
-                       ("Semua file", "*.*")])
+                       (tr_("Semua file"), "*.*")])
         if ps:
             self.open_paths(list(ps))
 
@@ -6425,22 +7356,22 @@ class App(_Base):
         for i, d in enumerate(self.docs):
             if d["path"] and os.path.normcase(os.path.abspath(d["path"])) == key:
                 self._select_doc(i)
-                self.say("%s sudah terbuka, pindah ke tab-nya." % os.path.basename(p))
+                self.say(tr_("%s sudah terbuka, pindah ke tab-nya.") % os.path.basename(p))
                 return True
         self.config(cursor="watch")
-        self.say("Membuka %s ..." % p)
+        self.say(tr_("Membuka %s ...") % p)
         try:
             env = load_env(p)
             all_objs = {o.path_id: o for o in env.objects}
         except Exception as e:
             if not quiet:
-                messagebox.showerror("Gagal membuka file", "%s\n\n%s" % (p, e))
-            self.say("GAGAL membuka %s: %s" % (os.path.basename(p), e))
+                messagebox.showerror(tr_("Gagal membuka file"), "%s\n\n%s" % (p, e))
+            self.say(tr_("GAGAL membuka %s: %s") % (os.path.basename(p), e))
             return False
         finally:
             self.config(cursor="")
         if quiet and not all_objs:
-            self.say("Dilewati (tidak ada objek Unity): %s" % os.path.basename(p))
+            self.say(tr_("Dilewati (tidak ada objek Unity): %s") % os.path.basename(p))
             return False
         self._stash()
         st = self._new_state(env, p, all_objs)
@@ -6459,7 +7390,7 @@ class App(_Base):
         self._update_title()
         self._setup_all_types()
         self.reload_allfiles()
-        self.say("Selesai: %s - %d objek, %d mesh, %d texture."
+        self.say(tr_("Selesai: %s - %d objek, %d mesh, %d texture.")
                  % (os.path.basename(p), len(all_objs),
                     len(self.by_type.get("Mesh", ())),
                     len(self.by_type.get("Texture2D", ()))))
@@ -6501,9 +7432,9 @@ class App(_Base):
         counts = {}
         for o in self.host_objs.values():
             counts[o.type.name] = counts.get(o.type.name, 0) + 1
-        vals = ["Semua tipe"] + ["%s (%d)" % (t, counts[t]) for t in sorted(counts)]
+        vals = [tr_("Semua tipe")] + ["%s (%d)" % (t, counts[t]) for t in sorted(counts)]
         self.cmb_type["values"] = vals
-        self.type_filter.set("Semua tipe")
+        self.type_filter.set(tr_("Semua tipe"))
 
     def sort_by(self, col):
         if self.sort_col == col:
@@ -6518,7 +7449,7 @@ class App(_Base):
             return
         q = self.search.get().strip().lower()
         tf = self.type_filter.get()
-        tname = None if tf.startswith("Semua") else tf.rsplit(" (", 1)[0]
+        tname = None if tf.startswith(tr_("Semua")) else tf.rsplit(" (", 1)[0]
         rows = []
         view = self._view()
         for pid, o in view["all_objs"].items():
@@ -6535,7 +7466,7 @@ class App(_Base):
         for r in rows[:5000]:
             self.atree.insert("", "end", iid=str(r[2]), values=r)
         if len(rows) > 5000:
-            self.say("Daftar dipotong 5000 dari %d baris (pakai filter/cari)." % len(rows))
+            self.say(tr_("Daftar dipotong 5000 dari %d baris (pakai filter/cari).") % len(rows))
 
     # ------------------------------------------- tab "Semua File" (gabungan semua tab)
     def _setup_all_types(self):
@@ -6543,10 +7474,10 @@ class App(_Base):
         for d in self.docs:
             for o in d["all_objs"].values():
                 counts[o.type.name] = counts.get(o.type.name, 0) + 1
-        vals = ["Semua tipe"] + sorted(counts)
+        vals = [tr_("Semua tipe")] + sorted(counts)
         self.cmb_all_type["values"] = vals
         if self.all_type_filter.get() not in vals:
-            self.all_type_filter.set("Semua tipe")
+            self.all_type_filter.set(tr_("Semua tipe"))
 
     def reload_allfiles(self):
         if not hasattr(self, "alltree"):
@@ -6556,10 +7487,10 @@ class App(_Base):
             return
         q = self.all_search.get().strip().lower()
         tname = self.all_type_filter.get()
-        tname = None if tname.startswith("Semua") else tname
+        tname = None if tname.startswith(tr_("Semua")) else tname
         rows = []
         for di, d in enumerate(self.docs):
-            fn = os.path.basename(d["path"] or "") or "(tanpa nama)"
+            fn = os.path.basename(d["path"] or "") or tr_("(tanpa nama)")
             for pid, o in d["all_objs"].items():
                 tn = o.type.name
                 if tname and tn != tname:
@@ -6573,7 +7504,7 @@ class App(_Base):
         for fn, nm, tn, pid, di in rows[:5000]:
             self.alltree.insert("", "end", iid="%d:%d" % (di, pid), values=(fn, nm, tn, pid))
         if len(rows) > 5000:
-            self.say("Daftar Semua File dipotong 5000 dari %d baris (pakai filter/cari)."
+            self.say(tr_("Daftar Semua File dipotong 5000 dari %d baris (pakai filter/cari).")
                      % len(rows))
 
     def on_alltree_select(self, event=None):
@@ -6611,25 +7542,25 @@ class App(_Base):
         self.amenu.delete(0, "end")
         added = False
         for pl in self.plugins_for(tn):
-            self.amenu.add_command(label="Import %s ke asset ini..." % pl.name,
+            self.amenu.add_command(label=tr_("Import %s ke asset ini...") % pl.name,
                                    command=lambda pl=pl: self.plugin_import(pl))
             if pl.can_export:
                 self.amenu.add_command(label="Export %s..." % pl.name,
                                        command=lambda pl=pl: self.plugin_export(pl))
             added = True
         if tn == "Mesh":
-            self.amenu.add_command(label="Cari pemakai mesh ini", command=self.find_users)
+            self.amenu.add_command(label=tr_("Cari pemakai mesh ini"), command=self.find_users)
             added = True
         if tn == "Material":
-            self.amenu.add_command(label="Kloning Material (+ texture-nya)",
+            self.amenu.add_command(label=tr_("Kloning Material (+ texture-nya)"),
                                    command=self.clone_material)
             added = True
         if added:
             self.amenu.add_separator()
-        self.amenu.add_command(label="Import Raw ke asset ini...", command=self.import_raw)
+        self.amenu.add_command(label=tr_("Import Raw ke asset ini..."), command=self.import_raw)
         self.amenu.add_command(label="Export Raw...", command=self.export_raw)
         self.amenu.add_separator()
-        self.amenu.add_command(label="Hapus asset terpilih (%d)..." % len(self.atree.selection()),
+        self.amenu.add_command(label=tr_("Hapus asset terpilih (%d)...") % len(self.atree.selection()),
                                command=self.delete_selected_assets)
         self.amenu.tk_popup(event.x_root, event.y_root)
 
@@ -6653,13 +7584,13 @@ class App(_Base):
 
     def _selected_obj(self, type_name):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return None
         for pid in self._candidates():
             o = self.all_objs.get(pid)
             if o is not None and o.type.name == type_name:
                 return o
-        messagebox.showinfo("Pilih asset", "Pilih dulu asset bertipe %s." % type_name)
+        messagebox.showinfo(tr_("Pilih asset"), tr_("Pilih dulu asset bertipe %s.") % type_name)
         return None
 
     # ------------------------------------------------------ Import / Export (plugin)
@@ -6669,73 +7600,73 @@ class App(_Base):
 
     def import_options(self):
         w = tk.Toplevel(self)
-        w.title("Opsi import OBJ")
+        w.title(tr_("Opsi import OBJ"))
         w.transient(self)
         w.resizable(False, False)
         f = ttk.Frame(w, padding=12)
         f.pack()
         ttk.Label(f, text="Scale:").grid(row=0, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.scale, width=10).grid(row=0, column=1, sticky="w", padx=6)
-        ttk.Checkbutton(f, text="Flip X (biar tidak mirror)", variable=self.flip_x
+        ttk.Checkbutton(f, text=tr_("Flip X (biar tidak mirror)"), variable=self.flip_x
                         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Checkbutton(f, text="Flip V (kalau tekstur terbalik)", variable=self.flip_v
+        ttk.Checkbutton(f, text=tr_("Flip V (kalau tekstur terbalik)"), variable=self.flip_v
                         ).grid(row=2, column=0, columnspan=2, sticky="w")
         ttk.Button(f, text="OK", command=w.destroy).grid(row=3, column=1, sticky="e", pady=(10, 0))
         w.grab_set()
 
     def dae_options(self):
         w = tk.Toplevel(self)
-        w.title("Opsi import DAE")
+        w.title(tr_("Opsi import DAE"))
         w.transient(self)
         w.resizable(False, False)
         f = ttk.Frame(w, padding=12)
         f.pack()
         ttk.Label(f, text="Scale:").grid(row=0, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.dae_scale, width=10).grid(row=0, column=1, sticky="w", padx=6)
-        ttk.Checkbutton(f, text="Flip X (biar tidak mirror)", variable=self.dae_flip_x
+        ttk.Checkbutton(f, text=tr_("Flip X (biar tidak mirror)"), variable=self.dae_flip_x
                         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Checkbutton(f, text="Flip V (kalau tekstur terbalik)", variable=self.dae_flip_v
+        ttk.Checkbutton(f, text=tr_("Flip V (kalau tekstur terbalik)"), variable=self.dae_flip_v
                         ).grid(row=2, column=0, columnspan=2, sticky="w")
-        ttk.Label(f, text="Rotasi node DAE:").grid(row=3, column=0, columnspan=2, sticky="w",
+        ttk.Label(f, text=tr_("Rotasi node DAE:")).grid(row=3, column=0, columnspan=2, sticky="w",
                                                     pady=(10, 0))
         ttk.Combobox(f, textvariable=self.dae_mode, values=list(DAE_MODES), state="readonly",
                      width=48).grid(row=4, column=0, columnspan=2, sticky="we", pady=(2, 0))
         ttk.Label(f, justify="left", foreground="#777777",
-                  text="Reset: rotasi objek di Blender (0, 30, 90, dst) dibuang, model selalu\n"
+                  text=tr_("Reset: rotasi objek di Blender (0, 30, 90, dst) dibuang, model selalu\n"
                        "tegak dengan rotasi 0. Data mesh dianggap sudah Y-up (seperti model\n"
                        "hasil import FBX dengan X=90). Kalau modelmu Z-up murni dan jadi\n"
-                       "rebah, pakai 'Ikuti rotasi node'. Skala node tetap dipakai, posisi tidak."
+                       "rebah, pakai 'Ikuti rotasi node'. Skala node tetap dipakai, posisi tidak.")
                   ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Checkbutton(f, text="Weighted normals (hitung ulang, bobot luas face)",
+        ttk.Checkbutton(f, text=tr_("Weighted normals (hitung ulang, bobot luas face)"),
                         variable=self.dae_weighted
                         ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        ttk.Label(f, text="Sudut tajam (derajat):").grid(row=7, column=0, sticky="w")
+        ttk.Label(f, text=tr_("Sudut tajam (derajat):")).grid(row=7, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.dae_sharp, width=10).grid(row=7, column=1, sticky="w", padx=6)
         ttk.Button(f, text="OK", command=w.destroy).grid(row=8, column=1, sticky="e", pady=(10, 0))
         w.grab_set()
 
     def texture_options(self):
         w = tk.Toplevel(self)
-        w.title("Opsi import texture")
+        w.title(tr_("Opsi import texture"))
         w.transient(self)
         w.resizable(False, False)
         f = ttk.Frame(w, padding=12)
         f.pack()
-        ttk.Label(f, text="Format texture hasil import:").grid(row=0, column=0, sticky="w")
+        ttk.Label(f, text=tr_("Format texture hasil import:")).grid(row=0, column=0, sticky="w")
         cmb = ttk.Combobox(f, textvariable=self.tex_format, values=tex_format_choices(),
                            state="readonly", width=26, height=20)
         cmb.grid(row=1, column=0, sticky="we", pady=(2, 8))
-        ttk.Label(f, text="Kualitas encode ASTC (makin tinggi makin lambat):"
+        ttk.Label(f, text=tr_("Kualitas encode ASTC (makin tinggi makin lambat):")
                   ).grid(row=5, column=0, sticky="w", pady=(8, 0))
         ttk.Combobox(f, textvariable=self.astc_q, values=list(ASTC_Q), state="readonly",
                      width=26).grid(row=6, column=0, sticky="we")
-        ttk.Checkbutton(f, text="Pakai mipmap (centang = jumlah mipmap asli; kosong = tanpa mipmap)", variable=self.tex_mips
+        ttk.Checkbutton(f, text=tr_("Pakai mipmap (centang = jumlah mipmap asli; kosong = tanpa mipmap)"), variable=self.tex_mips
                         ).grid(row=2, column=0, sticky="w")
         ttk.Label(f, justify="left", foreground="#777777",
-                  text="'(sama seperti asli)' = pakai format texture yang diganti; kalau gagal\n"
+                  text=tr_("'(sama seperti asli)' = pakai format texture yang diganti; kalau gagal\n"
                        "di-encode otomatis jadi RGBA32. Format lain (ASTC/ETC/ETC2/DXT/RGBA16\n"
                        "dll) dipaksa; kalau encoder-nya tidak ada akan muncul error.\n"
-                       "Format asli tiap texture tampil di label atas editor field."
+                       "Format asli tiap texture tampil di label atas editor field.")
                   ).grid(row=3, column=0, sticky="w", pady=(8, 0))
         ttk.Button(f, text="OK", command=w.destroy).grid(row=7, column=0, sticky="e",
                                                          pady=(10, 0))
@@ -6743,16 +7674,16 @@ class App(_Base):
 
     def _plugin_of_current(self):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return None
         o = self._current_obj()
         if o is None:
-            messagebox.showinfo("Pilih asset", "Pilih dulu asset yang mau di-import/export.")
+            messagebox.showinfo(tr_("Pilih asset"), tr_("Pilih dulu asset yang mau di-import/export."))
             return None
         pls = self.plugins_for(o.type.name)
         if not pls:
-            messagebox.showinfo("Tidak ada plugin",
-                                "Belum ada plugin untuk tipe %s." % o.type.name)
+            messagebox.showinfo(tr_("Tidak ada plugin"),
+                                tr_("Belum ada plugin untuk tipe %s.") % o.type.name)
             return None
         return pls[0]
 
@@ -6766,19 +7697,19 @@ class App(_Base):
             return
         # beberapa plugin untuk tipe ini (mis. OBJ & DAE): pilih lewat ekstensi file
         allext = " ".join("*" + e for p in pls for e in p.import_exts)
-        fts = [("Semua format didukung", allext)]
+        fts = [(tr_("Semua format didukung"), allext)]
         for p in pls:
             fts += list(p.import_filetypes)
-        path = filedialog.askopenfilename(title="Pilih file untuk di-import ke %s"
+        path = filedialog.askopenfilename(title=tr_("Pilih file untuk di-import ke %s")
                                                 % pl.type_name,
-                                          filetypes=fts + [("Semua file", "*.*")])
+                                          filetypes=fts + [(tr_("Semua file"), "*.*")])
         if not path:
             return
         ext = os.path.splitext(path)[1].lower()
         chosen = next((p for p in pls if ext in p.import_exts), None)
         if chosen is None:
-            messagebox.showerror("Format tidak dikenal",
-                                 "Tidak ada plugin untuk ekstensi %s." % ext)
+            messagebox.showerror(tr_("Format tidak dikenal"),
+                                 tr_("Tidak ada plugin untuk ekstensi %s.") % ext)
             return
         self.plugin_import(chosen, path)
 
@@ -6788,7 +7719,7 @@ class App(_Base):
             return
         pl = next((p for p in self.plugins_for(pl.type_name) if p.can_export), None)
         if pl is None:
-            messagebox.showinfo("Tidak ada export", "Belum ada plugin export untuk tipe ini.")
+            messagebox.showinfo(tr_("Tidak ada export"), tr_("Belum ada plugin export untuk tipe ini."))
             return
         self.plugin_export(pl)
 
@@ -6808,8 +7739,8 @@ class App(_Base):
             return
         if not path:
             path = filedialog.askopenfilename(
-                title="Pilih file untuk %s" % plugin.name,
-                filetypes=list(plugin.import_filetypes) + [("Semua file", "*.*")])
+                title=tr_("Pilih file untuk %s") % plugin.name,
+                filetypes=list(plugin.import_filetypes) + [(tr_("Semua file"), "*.*")])
         if not path:
             return
         self.config(cursor="watch")
@@ -6817,25 +7748,25 @@ class App(_Base):
         try:
             if isinstance(plugin, Texture2DPlugin):
                 if confirm_target and not self.ask(
-                        "Konfirmasi", "Import '%s' ke texture '%s' (#%d)?"
+                        tr_("Konfirmasi"), tr_("Import '%s' ke texture '%s' (#%d)?")
                         % (os.path.basename(path), self.name_of(o.path_id), o.path_id)):
                     return
                 new_name, msg = self.run_busy(
-                    "Meng-encode texture... (ASTC bisa lama)",
+                    tr_("Meng-encode texture... (ASTC bisa lama)"),
                     lambda: plugin.import_asset(self, o, path, True, False))
             else:
                 new_name, msg = plugin.import_asset(self, o, path, True, confirm_target)
         except UserCancel:
             return
         except Exception as e:
-            messagebox.showerror("Import gagal", str(e))
-            self.say("GAGAL import: %s" % e)
+            messagebox.showerror(tr_("Import gagal"), str(e))
+            self.say(tr_("GAGAL import: %s") % e)
             return
         finally:
             self.config(cursor="")
         self._set_dirty(True)
         self._after_import(o, new_name)
-        self.say("OK: %s. Jangan lupa Save." % msg)
+        self.say(tr_("OK: %s. Jangan lupa Save.") % msg)
 
     def plugin_export(self, plugin):
         o = self._selected_obj(plugin.type_name)
@@ -6852,28 +7783,28 @@ class App(_Base):
         try:
             plugin.export_asset(self, o, p)
         except Exception as e:
-            messagebox.showerror("Export gagal", str(e))
-            self.say("GAGAL export: %s" % e)
+            messagebox.showerror(tr_("Export gagal"), str(e))
+            self.say(tr_("GAGAL export: %s") % e)
             return
         finally:
             self.config(cursor="")
-        self.say("Diekspor ke %s" % p)
+        self.say(tr_("Diekspor ke %s") % p)
 
     # ------------------------------------------------------ Export / Import RAW
     def export_raw(self):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         o = self._current_obj()
         if o is None:
-            messagebox.showinfo("Pilih asset", "Pilih dulu asset yang mau diekspor raw.")
+            messagebox.showinfo(tr_("Pilih asset"), tr_("Pilih dulu asset yang mau diekspor raw."))
             return
         tn = o.type.name
         nm = self._safe(self.name_of(o.path_id)) or tn
         p = filedialog.asksaveasfilename(
             title="Export Raw: %s #%d" % (tn, o.path_id), defaultextension=".dat",
             initialfile="%s-%d.dat" % (nm, o.path_id),
-            filetypes=[("Raw data", "*.dat"), ("Semua file", "*.*")])
+            filetypes=[("Raw data", "*.dat"), (tr_("Semua file"), "*.*")])
         if not p:
             return
         try:
@@ -6881,34 +7812,34 @@ class App(_Base):
             with open(p, "wb") as f:
                 f.write(data)
         except Exception as e:
-            messagebox.showerror("Export Raw gagal", str(e))
-            self.say("GAGAL export raw: %s" % e)
+            messagebox.showerror(tr_("Export Raw gagal"), str(e))
+            self.say(tr_("GAGAL export raw: %s") % e)
             return
-        self.say("Raw diekspor: %s #%d (%d byte) -> %s" % (tn, o.path_id, len(data), p))
+        self.say(tr_("Raw diekspor: %s #%d (%d byte) -> %s") % (tn, o.path_id, len(data), p))
 
     def import_raw(self, path=None, confirm_target=False):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         o = self._current_obj()
         if o is None:
-            messagebox.showinfo("Pilih asset", "Pilih dulu asset yang mau ditimpa data raw.")
+            messagebox.showinfo(tr_("Pilih asset"), tr_("Pilih dulu asset yang mau ditimpa data raw."))
             return
         tn = o.type.name
         if not path:
             path = filedialog.askopenfilename(
-                title="Import Raw ke %s #%d" % (tn, o.path_id),
-                filetypes=[("Raw data", "*.dat"), ("Semua file", "*.*")])
+                title=tr_("Import Raw ke %s #%d") % (tn, o.path_id),
+                filetypes=[("Raw data", "*.dat"), (tr_("Semua file"), "*.*")])
         if not path:
             return
         try:
             with open(path, "rb") as f:
                 new = f.read()
         except OSError as e:
-            messagebox.showerror("Import Raw gagal", str(e))
+            messagebox.showerror(tr_("Import Raw gagal"), str(e))
             return
         if not new:
-            messagebox.showerror("Import Raw gagal", "File kosong.")
+            messagebox.showerror(tr_("Import Raw gagal"), tr_("File kosong."))
             return
         try:
             old_len = len(raw_bytes(o))
@@ -6916,7 +7847,7 @@ class App(_Base):
             old_len = -1
         nm = self.name_of(o.path_id)
         if confirm_target and not self.ask(
-                "Import Raw", "Timpa data mentah %s '%s' (#%d)?\n\n%d byte -> %d byte\nSumber: %s"
+                "Import Raw", tr_("Timpa data mentah %s '%s' (#%d)?\n\n%d byte -> %d byte\nSumber: %s")
                 % (tn, nm, o.path_id, old_len, len(new), os.path.basename(path))):
             return
         new_name = None
@@ -6925,34 +7856,34 @@ class App(_Base):
             if isinstance(parsed, dict) and isinstance(parsed.get("m_Name"), str):
                 new_name = parsed["m_Name"]
         except Exception as e:
-            if not self.ask("Data tidak cocok",
-                            "Data ini tidak bisa dibaca sebagai %s:\n\n%s\n\n"
+            if not self.ask(tr_("Data tidak cocok"),
+                            tr_("Data ini tidak bisa dibaca sebagai %s:\n\n%s\n\n"
                             "Biasanya karena file raw berasal dari tipe asset lain atau dari "
-                            "versi Unity berbeda. Tetap dipakai? (game bisa crash)"
+                            "versi Unity berbeda. Tetap dipakai? (game bisa crash)")
                             % (tn, (str(e) or e.__class__.__name__)[:300])):
                 return
         try:
             o.set_raw_data(new)
         except Exception as e:
-            messagebox.showerror("Import Raw gagal", str(e))
-            self.say("GAGAL import raw: %s" % e)
+            messagebox.showerror(tr_("Import Raw gagal"), str(e))
+            self.say(tr_("GAGAL import raw: %s") % e)
             return
         if tn in ("GameObject", "Transform", "RectTransform"):
             self.hier_ready = False   # hierarki dibangun ulang saat tab dibuka lagi
         self._set_dirty(True)
         self._after_import(o, new_name)
-        self.say("OK: raw %s diimpor ke %s #%d (%d byte). Jangan lupa Save."
+        self.say(tr_("OK: raw %s diimpor ke %s #%d (%d byte). Jangan lupa Save.")
                  % (os.path.basename(path), tn, o.path_id, len(new)))
 
     def plugin_export_all(self, plugin):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         ids = sorted(self.by_type.get(plugin.type_name, ()))
         if not ids:
-            messagebox.showinfo("Kosong", "Tidak ada asset %s di file ini." % plugin.type_name)
+            messagebox.showinfo(tr_("Kosong"), tr_("Tidak ada asset %s di file ini.") % plugin.type_name)
             return
-        d = filedialog.askdirectory(title="Folder tujuan export %d %s"
+        d = filedialog.askdirectory(title=tr_("Folder tujuan export %d %s")
                                           % (len(ids), plugin.type_name))
         if not d:
             return
@@ -6970,25 +7901,25 @@ class App(_Base):
                     ok += 1
                 except Exception as e:
                     fail += 1
-                    self.say("Gagal export #%d (%s): %s" % (pid, nm, e))
+                    self.say(tr_("Gagal export #%d (%s): %s") % (pid, nm, e))
                 if n % 10 == 0:
                     self.status.set("Export %d/%d ..." % (n + 1, len(ids)))
                     self.update_idletasks()
         finally:
             self.config(cursor="")
-        self.say("Export selesai: %d berhasil, %d gagal -> %s" % (ok, fail, d))
+        self.say(tr_("Export selesai: %d berhasil, %d gagal -> %s") % (ok, fail, d))
 
     def plugin_import_folder(self, plugin):
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         ids = self.by_type.get(plugin.type_name, set())
         if not ids:
-            messagebox.showinfo("Kosong", "Tidak ada asset %s di file ini." % plugin.type_name)
+            messagebox.showinfo(tr_("Kosong"), tr_("Tidak ada asset %s di file ini.") % plugin.type_name)
             return
         d = filedialog.askdirectory(
-            title="Folder berisi file untuk di-import (nama file = nama asset, "
-                  "atau nama_pathid)")
+            title=tr_("Folder berisi file untuk di-import (nama file = nama asset, "
+                  "atau nama_pathid)"))
         if not d:
             return
         by_name = {}
@@ -7010,7 +7941,7 @@ class App(_Base):
                     if len(c) == 1:
                         pid = c[0]
                     elif len(c) > 1:
-                        self.say("Dilewati %s: nama ambigu (%d asset). Pakai nama_pathid."
+                        self.say(tr_("Dilewati %s: nama ambigu (%d asset). Pakai nama_pathid.")
                                  % (fn, len(c)))
                 if pid is None:
                     skip += 1
@@ -7023,14 +7954,14 @@ class App(_Base):
                     ok += 1
                 except Exception as e:
                     fail += 1
-                    self.say("Gagal import %s: %s" % (fn, e))
+                    self.say(tr_("Gagal import %s: %s") % (fn, e))
                 self.update_idletasks()
         finally:
             self.config(cursor="")
         if ok:
             self._set_dirty(True)
-        self.say("Import folder selesai: %d berhasil, %d gagal, %d tidak cocok. "
-                 "Jangan lupa Save." % (ok, fail, skip))
+        self.say(tr_("Import folder selesai: %d berhasil, %d gagal, %d tidak cocok. "
+                 "Jangan lupa Save.") % (ok, fail, skip))
 
     def delete_selected_assets(self, event=None):
         if self.env is None:
@@ -7041,33 +7972,33 @@ class App(_Base):
         if not pids:
             return
         if any(self.all_objs[p].type.name == "AssetBundle" for p in pids):
-            messagebox.showwarning("Hapus asset", "Objek AssetBundle tidak boleh dihapus.")
+            messagebox.showwarning(tr_("Hapus asset"), tr_("Objek AssetBundle tidak boleh dihapus."))
             return
         sfs = {id(self.all_objs[p].assets_file): self.all_objs[p].assets_file for p in pids}
         if len(sfs) != 1:
-            messagebox.showwarning("Hapus asset", "Pilih asset dari satu file saja.")
+            messagebox.showwarning(tr_("Hapus asset"), tr_("Pilih asset dari satu file saja."))
             return
         target = next(iter(sfs.values()))
 
         lines = ["%s  %s  #%d" % (self.all_objs[p].type.name, self.name_of(p), p)
                  for p in pids[:10]]
         if len(pids) > 10:
-            lines.append("... dan %d lagi" % (len(pids) - 10))
-        msg = "Hapus %d asset?\n\n%s\n\n" % (len(pids), "\n".join(lines))
+            lines.append(tr_("... dan %d lagi") % (len(pids) - 10))
+        msg = tr_("Hapus %d asset?\n\n%s\n\n") % (len(pids), "\n".join(lines))
         self._stash()
         if len(self._sfiles_of(self.all_objs)) > 1:
             # all_objs dikunci per PathID saja, jadi nomor ulang bisa bentrok antar file
             if not messagebox.askokcancel(
-                    "Hapus asset", msg + "Bundle ini berisi beberapa file, jadi Path ID "
-                    "tidak dinomori ulang."):
+                    tr_("Hapus asset"), msg + tr_("Bundle ini berisi beberapa file, jadi Path ID "
+                    "tidak dinomori ulang.")):
                 return
             renumber = False
         else:
             ans = messagebox.askyesnocancel(
-                "Hapus asset", msg + "Rapikan Path ID (nomor ulang 1, 2, 3, ...)?\n\n"
+                tr_("Hapus asset"), msg + tr_("Rapikan Path ID (nomor ulang 1, 2, 3, ...)?\n\n"
                 "Ya = hapus + nomor ulang\nTidak = hapus saja, Path ID lain tetap\n\n"
                 "Awas: file LAIN yang merujuk ke file ini dan tidak sedang dibuka tidak "
-                "ikut diperbarui. Scene/game bisa rusak atau force close.")
+                "ikut diperbarui. Scene/game bisa rusak atau force close."))
             if ans is None:
                 return
             renumber = ans
@@ -7078,8 +8009,8 @@ class App(_Base):
         try:
             mapping, touched = delete_assets(target, others, pids, renumber)
         except Exception as e:
-            messagebox.showerror("Hapus gagal", str(e))
-            self.say("GAGAL hapus: %s" % e)
+            messagebox.showerror(tr_("Hapus gagal"), str(e))
+            self.say(tr_("GAGAL hapus: %s") % e)
             return
         finally:
             self.config(cursor="")
@@ -7117,8 +8048,8 @@ class App(_Base):
         self._set_dirty(True)
         self._setup_all_types()
         self.reload_allfiles()
-        self.say("%d asset dihapus%s. Belum tersimpan, pakai Simpan."
-                 % (len(pids), " dan Path ID dirapikan" if renumber else ""))
+        self.say(tr_("%d asset dihapus%s. Belum tersimpan, pakai Simpan.")
+                 % (len(pids), tr_(" dan Path ID dirapikan") if renumber else ""))
 
     def find_users(self):
         o = self._selected_obj("Mesh")
@@ -7140,10 +8071,10 @@ class App(_Base):
         finally:
             self.config(cursor="")
         if not users:
-            messagebox.showinfo("Pemakai mesh", "Tidak ada MeshFilter/SkinnedMeshRenderer/"
-                                "MeshCollider di file ini yang memakai mesh tersebut.")
+            messagebox.showinfo(tr_("Pemakai mesh"), tr_("Tidak ada MeshFilter/SkinnedMeshRenderer/"
+                                "MeshCollider di file ini yang memakai mesh tersebut."))
             return
-        self.say("Mesh %d dipakai oleh komponen: %s" % (pid, ", ".join(str(u) for u in users)))
+        self.say(tr_("Mesh %d dipakai oleh komponen: %s") % (pid, ", ".join(str(u) for u in users)))
         self.goto_object(users[0])
 
     # ------------------------------------------------------------ hierarki
@@ -7170,7 +8101,7 @@ class App(_Base):
                         t = self.tt_in(view, pid)
                         go_info[pid] = (t.get("m_Name", ""), bool(t.get("m_IsActive", True)))
                     except Exception:
-                        go_info[pid] = ("(gagal baca)", True)
+                        go_info[pid] = (tr_("(gagal baca)"), True)
                 elif tn in ("Transform", "RectTransform"):
                     try:
                         t = self.tt_in(view, pid)
@@ -7253,7 +8184,7 @@ class App(_Base):
             if di is None:                  # file belum dibuka: tampilkan sebagai penanda
                 name = path.replace("\\", "/").rsplit("/", 1)[-1]
                 key = self._xkey("?" + name, pid)
-                go_info[key] = ("(belum dibuka: %s #%d)" % (name, pid), False)
+                go_info[key] = (tr_("(belum dibuka: %s #%d)") % (name, pid), False)
                 return key
             target = self.docs[di]
         if target is None or target["all_objs"] is self.host_objs:
@@ -7287,7 +8218,7 @@ class App(_Base):
         view = self._view()
         disk = self._find_on_disk(path, view["path"])
         if not disk:
-            self.say("%s tidak ketemu di folder yang sama. Buka manual (Buka / drag & drop)."
+            self.say(tr_("%s tidak ketemu di folder yang sama. Buka manual (Buka / drag & drop).")
                      % os.path.basename(path))
             return "break"
         if self._load(disk, quiet=True):
@@ -7302,7 +8233,7 @@ class App(_Base):
             return
         seen.add(g)
         name, active = self.go_info[g]
-        self.gtree.insert(parent, "end", iid=str(g), text=name or "(tanpa nama)",
+        self.gtree.insert(parent, "end", iid=str(g), text=name or tr_("(tanpa nama)"),
                           values=(self._xnodes[g][1] if g in self._xnodes else g,
                                   "" if active else "nonaktif"))
         for c in self.go_children.get(g, []):
@@ -7321,7 +8252,7 @@ class App(_Base):
             items = sorted((str(v[0]).lower(), g, v) for g, v in self.go_info.items()
                            if q in str(v[0]).lower())
             for _, g, (name, active) in items[:3000]:
-                self.gtree.insert("", "end", iid=str(g), text=name or "(tanpa nama)",
+                self.gtree.insert("", "end", iid=str(g), text=name or tr_("(tanpa nama)"),
                                   values=(self._xnodes[g][1] if g in self._xnodes else g,
                                           "" if active else "nonaktif"))
         else:
@@ -7342,7 +8273,7 @@ class App(_Base):
         sel = [g for g in picked if self.go_ref(g) is not None]
         if not sel:
             if picked:
-                self.say("File pemilik objek ini belum dibuka. Klik dua kali untuk membukanya.")
+                self.say(tr_("File pemilik objek ini belum dibuka. Klik dua kali untuk membukanya."))
             return
         focus = self.gtree.focus()
         active = int(focus) if focus and int(focus) in sel else sel[-1]
@@ -7466,7 +8397,7 @@ class App(_Base):
             o = self.all_objs.get(pid)
             if o is None or ptr["m_FileID"] != 0:
                 self.ctree.insert("", "end", iid="missing%d" % i,
-                                  values=("(tidak ditemukan)", pid))
+                                  values=(tr_("(tidak ditemukan)"), pid))
                 continue
             label = o.type.name
             if label == "MonoBehaviour":
@@ -7502,19 +8433,19 @@ class App(_Base):
         if fid == 0:
             o = self.all_objs.get(pid)
             if o is None:
-                return self._rel_insert(parent, "%s #%s (tidak ada di file ini)" % (label, pid),
+                return self._rel_insert(parent, tr_("%s #%s (tidak ada di file ini)") % (label, pid),
                                         "missing", pid)
             nm = self.name_of(pid)
             text = "%s: %s  #%d" % (label, nm, pid) if nm else "%s  #%d" % (label, pid)
             return self._rel_insert(parent, text, "obj", pid)
         info = self._ext_info(fid, src_pid)
         if info is None:
-            return self._rel_insert(parent, "%s (FileID %s tidak dikenal)" % (label, fid),
+            return self._rel_insert(parent, tr_("%s (FileID %s tidak dikenal)") % (label, fid),
                                     "missing", pid)
         path, di = info
         short = path.replace("\\", "/").rsplit("/", 1)[-1] or "?"
         if di is None:
-            return self._rel_insert(parent, "%s  [%s] #%s  (file belum dibuka)"
+            return self._rel_insert(parent, tr_("%s  [%s] #%s  (file belum dibuka)")
                                     % (label, short, pid), "ext", pid, None, fid, src_pid)
         st = self.docs[di]
         ob = st["all_objs"].get(pid)
@@ -7549,7 +8480,7 @@ class App(_Base):
                 self._rel_add_ptr(mit, "Texture (%s)" % slot, tp, mpid)
 
     def _rel_add_gameobject(self, g):
-        nm = self.name_of(g) or "(tanpa nama)"
+        nm = self.name_of(g) or tr_("(tanpa nama)")
         root = self._rel_insert("", "GameObject: %s  #%d" % (nm, g), "obj", g)
         for pid, tn in self._components_of(g):
             if tn in ("Transform", "RectTransform"):
@@ -7602,7 +8533,7 @@ class App(_Base):
             return
         o = self.all_objs[pid]
         nm = self.name_of(pid)
-        root = self._rel_insert("", "%s: %s  #%d" % (o.type.name, nm or "(tanpa nama)", pid),
+        root = self._rel_insert("", "%s: %s  #%d" % (o.type.name, nm or tr_("(tanpa nama)"), pid),
                                 "obj", pid)
         if o.type.name == "Material":
             self._rel_add_material_textures_only(root, pid)
@@ -7642,7 +8573,7 @@ class App(_Base):
             else:
                 self._jump_external(fid, pid, src_pid)
         else:
-            messagebox.showinfo("Terkait", "Asset ini tidak ditemukan / belum terbuka.")
+            messagebox.showinfo(tr_("Terkait"), tr_("Asset ini tidak ditemukan / belum terbuka."))
 
     # --------------------------------------------------------- editor field
     def _fmt(self, v):
@@ -7663,20 +8594,20 @@ class App(_Base):
         if fid != 0:
             info = self._ext_info(fid)
             if info is None:
-                return "file lain #%s, path_id %s" % (fid, pid)
+                return tr_("file lain #%s, path_id %s") % (fid, pid)
             path, di = info
             short = path.replace("\\", "/").rsplit("/", 1)[-1] or "?"
             if di is None:
-                return "-> [%s] #%s (file belum dibuka)" % (short, pid)
+                return tr_("-> [%s] #%s (file belum dibuka)") % (short, pid)
             st = self.docs[di]
             ob = st["all_objs"].get(pid)
             if ob is None:
-                return "-> [%s] #%s (objek tidak ada)" % (short, pid)
+                return tr_("-> [%s] #%s (objek tidak ada)") % (short, pid)
             nm = self._peek_name(st, pid)
             return "-> [%s] %s%s #%s" % (short, ob.type.name, " '%s'" % nm if nm else "", pid)
         o = self.all_objs.get(pid)
         if o is None:
-            return "path_id %s (tidak ditemukan)" % pid
+            return tr_("path_id %s (tidak ditemukan)") % pid
         nm = self.name_of(pid)
         if nm:
             return "-> %s '%s' #%d" % (o.type.name, nm, pid)
@@ -7706,7 +8637,7 @@ class App(_Base):
                 self._add_node(parent, i, container[i], path + (i,))
         if n > cap:
             self.props.insert(parent, "end", text="...",
-                              values=("(%d item lagi tidak ditampilkan)" % (n - cap), ""))
+                              values=(tr_("(%d item lagi tidak ditampilkan)") % (n - cap), ""))
 
     def _add_node(self, parent, key, v, path):
         label = key if isinstance(key, str) else "[%d]" % key
@@ -7743,12 +8674,12 @@ class App(_Base):
         self.cur_pid = pid
         o = self.all_objs.get(pid)
         if o is None:
-            self.lbl_obj.config(text="(objek tidak ada di file ini)")
+            self.lbl_obj.config(text=tr_("(objek tidak ada di file ini)"))
             return
         try:
             t = self.tt(pid)
         except Exception as e:
-            self.lbl_obj.config(text="%s  [path_id %d]  - gagal baca: %s"
+            self.lbl_obj.config(text=tr_("%s  [path_id %d]  - gagal baca: %s")
                                 % (o.type.name, pid, str(e)[:150]))
             return
         nm = t.get("m_Name", "") if isinstance(t, dict) else ""
@@ -7815,7 +8746,7 @@ class App(_Base):
         else:
             sel = self.props.selection()
             if not sel:
-                messagebox.showinfo("Pilih field", "Klik dulu baris field yang mau diedit.")
+                messagebox.showinfo(tr_("Pilih field"), tr_("Klik dulu baris field yang mau diedit."))
                 return
             iid = sel[0]
         path = self.prop_paths.get(iid)
@@ -7828,14 +8759,14 @@ class App(_Base):
             key = path[-1]
             old = parent[key]
         except Exception as e:
-            messagebox.showerror("Edit gagal", str(e))
+            messagebox.showerror(tr_("Edit gagal"), str(e))
             return
         if isinstance(old, (dict, list, tuple, bytes, bytearray)) or old is None:
             return
         if isinstance(old, bool):
             new = not old
         else:
-            s = simpledialog.askstring("Edit nilai",
+            s = simpledialog.askstring(tr_("Edit nilai"),
                                        "%s  (%s)" % (self.props.item(iid, "text"),
                                                      type(old).__name__),
                                        initialvalue=str(old), parent=self)
@@ -7844,15 +8775,15 @@ class App(_Base):
             try:
                 new = self._coerce(old, s)
             except ValueError:
-                messagebox.showerror("Nilai salah", "Harus berupa %s." % type(old).__name__)
+                messagebox.showerror(tr_("Nilai salah"), tr_("Harus berupa %s.") % type(old).__name__)
                 return
         parent[key] = new
         try:
             self.all_objs[pid].save_typetree(tree)
         except Exception as e:
             parent[key] = old
-            messagebox.showerror("Edit gagal", "Nilai ditolak saat disimpan:\n%s" % e)
-            self.say("GAGAL edit: %s" % e)
+            messagebox.showerror(tr_("Edit gagal"), tr_("Nilai ditolak saat disimpan:\n%s") % e)
+            self.say(tr_("GAGAL edit: %s") % e)
             return
         self._set_dirty(True)
         self.props.set(iid, "value", self._fmt(new))
@@ -7866,7 +8797,7 @@ class App(_Base):
                     pass
             p = self.props.parent(p)
         self._after_edit(pid, tree)
-        self.say("Diedit: %s #%d  %s = %s  (Save untuk menyimpan ke file)"
+        self.say(tr_("Diedit: %s #%d  %s = %s  (Save untuk menyimpan ke file)")
                  % (self.all_objs[pid].type.name, pid,
                     ".".join(str(x) for x in path), self._fmt(new)))
         if (self.all_objs[pid].type.name == "Material" and list(path) == ["m_Name"]
@@ -7896,7 +8827,7 @@ class App(_Base):
                 exts = list(getattr(mat.assets_file, "externals", None) or [])
                 di = self._resolve_ext(str(exts[fid - 1].path)) if 1 <= fid <= len(exts) else None
                 if di is None:
-                    skip.append("%s (file texture belum terbuka)" % prop)
+                    skip.append(tr_("%s (file texture belum terbuka)") % prop)
                     continue
                 st = self.docs[di]
             o = st["all_objs"].get(pid)
@@ -7912,14 +8843,14 @@ class App(_Base):
                 plan.append((prop, st, o, nm_old, nm))
         if not plan:
             if skip:
-                self.say("Texture tidak diganti: " + "; ".join(skip))
+                self.say(tr_("Texture tidak diganti: ") + "; ".join(skip))
             return
         if not messagebox.askyesno(
-                "Ganti nama texture juga?",
-                "Material di-rename jadi '%s'.\n\nTexture yang ikut diganti:\n%s%s\n\n"
-                "Catatan: kalau texture itu dipakai material lain, namanya ikut berubah di sana."
+                tr_("Ganti nama texture juga?"),
+                tr_("Material di-rename jadi '%s'.\n\nTexture yang ikut diganti:\n%s%s\n\n"
+                "Catatan: kalau texture itu dipakai material lain, namanya ikut berubah di sana.")
                 % (new, "\n".join("  %s: %s  ->  %s" % (pr, a, b) for pr, _s, _o, a, b in plan),
-                   ("\n\nDilewati: " + "; ".join(skip)) if skip else ""), parent=self):
+                   (tr_("\n\nDilewati: ") + "; ".join(skip)) if skip else ""), parent=self):
             return
         for prop, st, o, _a, nm in plan:
             t = read_tree(o)
@@ -7935,7 +8866,7 @@ class App(_Base):
                 if self.host is None and self.atree.exists(str(o.path_id)):
                     self.atree.set(str(o.path_id), "name", nm)
         self._set_dirty(True)
-        self.say("Texture ikut di-rename: " + ", ".join(b for *_x, b in plan))
+        self.say(tr_("Texture ikut di-rename: ") + ", ".join(b for *_x, b in plan))
 
     def _after_edit(self, pid, tree):
         self.names.pop(pid, None)
@@ -7951,7 +8882,7 @@ class App(_Base):
             label = nm if key == pid else "%s  [%s]" % (nm, os.path.basename(self.path))
             self.go_info[key] = (label, act)
             if self.gtree.exists(str(key)):
-                self.gtree.item(str(key), text=label or "(tanpa nama)")
+                self.gtree.item(str(key), text=label or tr_("(tanpa nama)"))
                 self.gtree.set(str(key), "info", "" if act else "nonaktif")
         elif tn in ("Transform", "RectTransform"):
             self.hier_ready = False   # hierarki dibangun ulang saat tab dibuka lagi
@@ -7984,8 +8915,8 @@ class App(_Base):
     def _need_array(self):
         ctx = self._array_context()
         if ctx is None:
-            messagebox.showinfo("Array", "Pilih dulu baris array (list) atau salah satu "
-                                "elemennya ([0], [1], ...).")
+            messagebox.showinfo("Array", tr_("Pilih dulu baris array (list) atau salah satu "
+                                "elemennya ([0], [1], ...)."))
         return ctx
 
     def _mutate(self, lst, fn, new_sel, msg):
@@ -7997,13 +8928,13 @@ class App(_Base):
             self.all_objs[pid].save_typetree(tree)
         except Exception as e:
             lst[:] = snap
-            messagebox.showerror("Edit array gagal", str(e))
-            self.say("GAGAL edit array: %s" % e)
+            messagebox.showerror(tr_("Edit array gagal"), str(e))
+            self.say(tr_("GAGAL edit array: %s") % e)
             return
         self._set_dirty(True)
         self._after_edit(pid, tree)
         self.show_object(pid, keep=True, select=new_sel)
-        self.say(msg + "  (Save untuk menyimpan ke file)")
+        self.say(msg + tr_("  (Save untuk menyimpan ke file)"))
 
     def add_item(self):
         ctx = self._need_array()
@@ -8014,7 +8945,7 @@ class App(_Base):
             src = lst[idx] if idx is not None else lst[-1]
             new = copy.deepcopy(src)
             if isinstance(src, (str, int, float)) and not isinstance(src, bool):
-                s = simpledialog.askstring("Item baru", "Nilai item baru (%s):"
+                s = simpledialog.askstring(tr_("Item baru"), tr_("Nilai item baru (%s):")
                                            % type(src).__name__,
                                            initialvalue=str(src), parent=self)
                 if s is None:
@@ -8022,7 +8953,7 @@ class App(_Base):
                 try:
                     new = self._coerce(src, s)
                 except ValueError:
-                    messagebox.showerror("Nilai salah", "Harus berupa %s." % type(src).__name__)
+                    messagebox.showerror(tr_("Nilai salah"), tr_("Harus berupa %s.") % type(src).__name__)
                     return
             pos = idx + 1 if idx is not None else len(lst)
         else:
@@ -8032,7 +8963,7 @@ class App(_Base):
             new = dlg.result[0]
             pos = 0
         self._mutate(lst, lambda L: L.insert(pos, new), tuple(lpath) + (pos,),
-                     "Array %s: item ditambahkan di [%d]"
+                     tr_("Array %s: item ditambahkan di [%d]")
                      % (".".join(str(x) for x in lpath) or "(root)", pos))
 
     def dup_item(self):
@@ -8041,11 +8972,11 @@ class App(_Base):
             return
         lst, idx, lpath = ctx
         if idx is None:
-            messagebox.showinfo("Duplikat", "Pilih elemen ([n]) yang mau diduplikat.")
+            messagebox.showinfo(tr_("Duplikat"), tr_("Pilih elemen ([n]) yang mau diduplikat."))
             return
         item = copy.deepcopy(lst[idx])
         self._mutate(lst, lambda L: L.insert(idx + 1, item), tuple(lpath) + (idx + 1,),
-                     "Item [%d] diduplikat jadi [%d]" % (idx, idx + 1))
+                     tr_("Item [%d] diduplikat jadi [%d]") % (idx, idx + 1))
 
     def del_item(self):
         ctx = self._need_array()
@@ -8053,13 +8984,13 @@ class App(_Base):
             return
         lst, idx, lpath = ctx
         if idx is None:
-            messagebox.showinfo("Hapus", "Pilih elemen ([n]) yang mau dihapus.")
+            messagebox.showinfo(tr_("Hapus"), tr_("Pilih elemen ([n]) yang mau dihapus."))
             return
-        if not messagebox.askyesno("Hapus item", "Hapus item [%d] dari array?" % idx):
+        if not messagebox.askyesno(tr_("Hapus item"), tr_("Hapus item [%d] dari array?") % idx):
             return
         sel_idx = min(idx, len(lst) - 2)
         new_sel = tuple(lpath) + ((sel_idx,) if sel_idx >= 0 else ())
-        self._mutate(lst, lambda L: L.pop(idx), new_sel, "Item [%d] dihapus" % idx)
+        self._mutate(lst, lambda L: L.pop(idx), new_sel, tr_("Item [%d] dihapus") % idx)
 
     def move_item(self, d):
         ctx = self._need_array()
@@ -8067,7 +8998,7 @@ class App(_Base):
             return
         lst, idx, lpath = ctx
         if idx is None:
-            messagebox.showinfo("Geser", "Pilih elemen ([n]) yang mau digeser.")
+            messagebox.showinfo(tr_("Geser"), tr_("Pilih elemen ([n]) yang mau digeser."))
             return
         j = idx + d
         if j < 0 or j >= len(lst):
@@ -8075,7 +9006,7 @@ class App(_Base):
 
         def swap(L):
             L[idx], L[j] = L[j], L[idx]
-        self._mutate(lst, swap, tuple(lpath) + (j,), "Item [%d] dipindah ke [%d]" % (idx, j))
+        self._mutate(lst, swap, tuple(lpath) + (j,), tr_("Item [%d] dipindah ke [%d]") % (idx, j))
 
     # -------------------------------------------------- deep-clone Material
     def _clone_object(self, src, suffix="_copy", st=None):
@@ -8128,13 +9059,13 @@ class App(_Base):
         disalin ke PathID baru (otomatis), slot texture di material baru diarahkan
         ke texture salinan. Texture yang dipakai beberapa slot di-clone sekali saja."""
         if self.env is None:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         mat_obj = self.all_objs.get(self.cur_pid)
         if mat_obj is None or mat_obj.type.name != "Material":
-            messagebox.showinfo("Pilih Material",
-                                "Pilih dulu asset bertipe Material (di Asset List, atau "
-                                "klik Material di panel Komponen/Terkait).")
+            messagebox.showinfo(tr_("Pilih Material"),
+                                tr_("Pilih dulu asset bertipe Material (di Asset List, atau "
+                                "klik Material di panel Komponen/Terkait)."))
             return
         self.config(cursor="watch")
         self.update_idletasks()
@@ -8162,14 +9093,14 @@ class App(_Base):
                         info = self._ext_info(fid, mat_pid)
                         di = info[1] if info else None
                         if di is None:
-                            skipped.append("#%d (file %s belum terbuka)" % (
+                            skipped.append(tr_("#%d (file %s belum terbuka)") % (
                                 tpid, os.path.basename(info[0].replace("\\", "/")) if info
                                 else "FileID %d" % fid))
                             continue
                     st = self.docs[di]
                     tobj = st["all_objs"].get(tpid)
                     if tobj is None or tobj.type.name != "Texture2D":
-                        skipped.append("#%d (bukan Texture2D / tidak ada)" % tpid)
+                        skipped.append(tr_("#%d (bukan Texture2D / tidak ada)") % tpid)
                         continue
                     try:
                         ntex, _ = self._clone_object(tobj, st=st)
@@ -8183,8 +9114,8 @@ class App(_Base):
                 ptr["m_PathID"] = tex_map[key]     # FileID tetap, PathID ke salinan
             new_mat.save_typetree(new_tree)
         except Exception as e:
-            messagebox.showerror("Kloning Material gagal", str(e))
-            self.say("GAGAL kloning material: %s" % e)
+            messagebox.showerror(tr_("Kloning Material gagal"), str(e))
+            self.say(tr_("GAGAL kloning material: %s") % e)
             return
         finally:
             self.config(cursor="")
@@ -8198,18 +9129,18 @@ class App(_Base):
             self.atree.selection_set(str(new_mat.path_id))
             self.atree.see(str(new_mat.path_id))
         self._refresh_tabs()
-        self.say("Kloning: Material '%s' -> #%d '%s_copy' + %d texture ikut di-clone%s. "
-                 "Jangan lupa Save All." % (
+        self.say(tr_("Kloning: Material '%s' -> #%d '%s_copy' + %d texture ikut di-clone%s. "
+                 "Jangan lupa Save All.") % (
                      orig_name, new_mat.path_id, orig_name, len(tex_map),
-                     (" (juga ditambah di file: %s)" % ", ".join(sorted(touched))) if touched else ""))
+                     (tr_(" (juga ditambah di file: %s)") % ", ".join(sorted(touched))) if touched else ""))
         if skipped:
-            self.say("Texture TIDAK ikut di-clone: " + "; ".join(skipped))
+            self.say(tr_("Texture TIDAK ikut di-clone: ") + "; ".join(skipped))
 
     # --------------------------------------------------------- navigasi PPtr
     def follow_ptr(self):
         sel = self.props.selection()
         if not sel or self.cur_pid is None:
-            messagebox.showinfo("PPtr", "Pilih dulu baris PPtr (yang nilainya diawali '->').")
+            messagebox.showinfo("PPtr", tr_("Pilih dulu baris PPtr (yang nilainya diawali '->')."))
             return
         path = self.prop_paths.get(sel[0])
         if not path:
@@ -8226,17 +9157,17 @@ class App(_Base):
             if self._is_ptr(v):
                 tpid, fid = v["m_PathID"], v["m_FileID"]
                 if tpid == 0:
-                    messagebox.showinfo("PPtr", "Referensi ini kosong (null).")
+                    messagebox.showinfo("PPtr", tr_("Referensi ini kosong (null)."))
                     return
                 if fid != 0:
                     self._jump_external(fid, tpid)
                     return
                 if tpid not in self.all_objs:
-                    messagebox.showinfo("PPtr", "Objek tujuan tidak ada di file ini.")
+                    messagebox.showinfo("PPtr", tr_("Objek tujuan tidak ada di file ini."))
                     return
                 self.goto_object(tpid)
                 return
-        messagebox.showinfo("PPtr", "Pilih baris PPtr (yang nilainya diawali '->').")
+        messagebox.showinfo("PPtr", tr_("Pilih baris PPtr (yang nilainya diawali '->')."))
 
     def goto_object(self, pid, push=True):
         o = self.all_objs.get(pid)
@@ -8273,7 +9204,7 @@ class App(_Base):
                 self._select_doc(self.cur_doc)
             self.lnb.select(self.tab_assets)
             self.search.set("")
-            self.type_filter.set("Semua tipe")
+            self.type_filter.set(tr_("Semua tipe"))
             self.reload_assets()
             if self.atree.exists(str(pid)):
                 self.atree.selection_set(str(pid))
@@ -8376,7 +9307,7 @@ class App(_Base):
     def _jump_external(self, fid, pid, src_pid=None):
         info = self._ext_info(fid, src_pid)
         if info is None:
-            messagebox.showinfo("PPtr", "FileID %d tidak ada di daftar dependency file ini."
+            messagebox.showinfo("PPtr", tr_("FileID %d tidak ada di daftar dependency file ini.")
                                 % fid)
             return
         path, di = info
@@ -8384,26 +9315,26 @@ class App(_Base):
         if di is None:
             disk = self._find_on_disk(path, self.path)
             if disk and messagebox.askyesno(
-                    "Buka dependency", "File '%s' belum terbuka. Buka sekarang?" % disk):
+                    tr_("Buka dependency"), tr_("File '%s' belum terbuka. Buka sekarang?") % disk):
                 if not self._load(disk):
                     return
                 di = self.cur_doc
             else:
                 messagebox.showinfo(
-                    "PPtr", "File dependency belum terbuka dan tidak ditemukan otomatis.\n\n"
+                    "PPtr", tr_("File dependency belum terbuka dan tidak ditemukan otomatis.\n\n"
                             "Path: %s\n\nBuka file-nya (Open / drag & drop) lalu ikuti "
-                            "PPtr lagi, atau cek View > Dependencies." % path)
+                            "PPtr lagi, atau cek View > Dependencies.") % path)
                 return
         self.xhistory.append(origin)
         self._select_doc(di)
         if pid not in self.all_objs:
-            messagebox.showinfo("PPtr", "Objek #%s tidak ada di file tujuan." % pid)
+            messagebox.showinfo("PPtr", tr_("Objek #%s tidak ada di file tujuan.") % pid)
             return
         self.goto_object(pid)
 
     def open_folder(self):
-        d = filedialog.askdirectory(title="Pilih folder berisi file Unity "
-                                          "(.assets / .bundle / level0 / dll)")
+        d = filedialog.askdirectory(title=tr_("Pilih folder berisi file Unity "
+                                          "(.assets / .bundle / level0 / dll)"))
         if not d:
             return
         files = []
@@ -8415,11 +9346,11 @@ class App(_Base):
             if ext in self.OPEN_EXTS or ext == "":
                 files.append(full)
         if not files:
-            messagebox.showinfo("Folder kosong", "Tidak ada file Unity (.assets/.bundle/"
-                                ".unity3d/tanpa ekstensi) di folder itu.")
+            messagebox.showinfo(tr_("Folder kosong"), tr_("Tidak ada file Unity (.assets/.bundle/"
+                                ".unity3d/tanpa ekstensi) di folder itu."))
             return
         if len(files) > 12 and not messagebox.askyesno(
-                "Buka banyak file", "Akan mencoba membuka %d file. Lanjut?" % len(files)):
+                tr_("Buka banyak file"), tr_("Akan mencoba membuka %d file. Lanjut?") % len(files)):
             return
         start = len(self.docs)
         ok = 0
@@ -8428,13 +9359,13 @@ class App(_Base):
                 ok += 1
         if len(self.docs) > start:
             self.sort_docs()
-        self.say("Open folder selesai: %d dari %d file terbuka." % (ok, len(files)))
+        self.say(tr_("Open folder selesai: %d dari %d file terbuka.") % (ok, len(files)))
 
     def open_missing_deps(self, silent=False):
         """Buka semua dependency file aktif yang belum terbuka dan ketemu di folder yang sama."""
         if self.env is None:
             if not silent:
-                messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+                messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return 0
         view, edit, base_path = self._view(), self.docs[self.cur_doc], self.path
         todo = []
@@ -8452,28 +9383,28 @@ class App(_Base):
         if n:
             view["hier_ready"] = False
             self._return_to(view, edit)
-        self.say("Dependency dibuka otomatis: %d file%s." % (
-            n, "" if todo else " (tidak ada yang ditemukan di folder yang sama)"))
+        self.say(tr_("Dependency dibuka otomatis: %d file%s.") % (
+            n, "" if todo else tr_(" (tidak ada yang ditemukan di folder yang sama)")))
         return n
 
     def search_all(self):
         if not self.docs:
-            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            messagebox.showinfo(tr_("Belum ada file"), tr_("Buka atau drop file dulu."))
             return
         self._stash()
         w = tk.Toplevel(self)
-        w.title("Cari di semua file terbuka")
+        w.title(tr_("Cari di semua file terbuka"))
         w.geometry("820x480")
         w.transient(self)
         top = ttk.Frame(w, padding=8)
         top.pack(fill="x")
         qv = tk.StringVar()
-        ttk.Label(top, text="Cari:").pack(side="left")
+        ttk.Label(top, text=tr_("Cari:")).pack(side="left")
         ent = ttk.Entry(top, textvariable=qv, width=28)
         ent.pack(side="left", padx=(4, 10))
         types = sorted({o.type.name for d in self.docs for o in d["all_objs"].values()})
-        ttk.Label(top, text="Tipe:").pack(side="left")
-        cmb = ttk.Combobox(top, values=["Semua tipe"] + types, state="readonly", width=20)
+        ttk.Label(top, text=tr_("Tipe:")).pack(side="left")
+        cmb = ttk.Combobox(top, values=[tr_("Semua tipe")] + types, state="readonly", width=20)
         cmb.current(0)
         cmb.pack(side="left", padx=(4, 10))
         cols = ("file", "name", "type", "pid")
@@ -8488,16 +9419,16 @@ class App(_Base):
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
-        info = tk.StringVar(value="Ketik kata kunci / pilih tipe lalu Enter. "
-                                  "Klik dua kali hasil untuk membukanya.")
+        info = tk.StringVar(value=tr_("Ketik kata kunci / pilih tipe lalu Enter. "
+                                  "Klik dua kali hasil untuk membukanya."))
         ttk.Label(w, textvariable=info, padding=(8, 0, 8, 6)).pack(fill="x")
 
         def run(*_):
             q = qv.get().strip().lower()
             tf = cmb.get()
             tv.delete(*tv.get_children())
-            if not q and tf == "Semua tipe":
-                info.set("Isi kata kunci atau pilih tipe dulu.")
+            if not q and tf == tr_("Semua tipe"):
+                info.set(tr_("Isi kata kunci atau pilih tipe dulu."))
                 return
             w.config(cursor="watch")
             w.update_idletasks()
@@ -8508,7 +9439,7 @@ class App(_Base):
                     fn = os.path.basename(d["path"] or "")
                     for pid, o in d["all_objs"].items():
                         tn = o.type.name
-                        if tf != "Semua tipe" and tn != tf:
+                        if tf != tr_("Semua tipe") and tn != tf:
                             continue
                         nm = self._peek_name(d, pid)
                         if q and q not in nm.lower() and q not in tn.lower() \
@@ -8523,7 +9454,7 @@ class App(_Base):
                         break
             finally:
                 w.config(cursor="")
-            info.set("%d hasil%s." % (n, " (dipotong 3000, persempit pencarian)"
+            info.set(tr_("%d hasil%s.") % (n, tr_(" (dipotong 3000, persempit pencarian)")
                                       if n >= cap else ""))
 
         def go(_e=None):
@@ -8538,7 +9469,7 @@ class App(_Base):
 
         ent.bind("<Return>", run)
         cmb.bind("<<ComboboxSelected>>", run)
-        ttk.Button(top, text="Cari", command=run).pack(side="left")
+        ttk.Button(top, text=tr_("Cari"), command=run).pack(side="left")
         tv.bind("<Double-1>", go)
         ent.focus_set()
 
@@ -8577,7 +9508,7 @@ class App(_Base):
 
     def deps_dialog(self):
         if self.env is None or not self.sfiles:
-            messagebox.showinfo("Dependencies", "Tidak ada file serialized yang bisa dibaca.")
+            messagebox.showinfo("Dependencies", tr_("Tidak ada file serialized yang bisa dibaca."))
             return
         back = self.cur_doc
         sfs = list(self.sfiles)
@@ -8587,21 +9518,21 @@ class App(_Base):
         w.transient(self)
         top = ttk.Frame(w, padding=(8, 8, 8, 2))
         top.pack(fill="x")
-        ttk.Label(top, text="File serialized:").pack(side="left")
-        labels = ["%d: %s" % (i, getattr(sf, "name", "") or "(tanpa nama)")
+        ttk.Label(top, text=tr_("File serialized:")).pack(side="left")
+        labels = ["%d: %s" % (i, getattr(sf, "name", "") or tr_("(tanpa nama)"))
                   for i, sf in enumerate(sfs)]
         cmb = ttk.Combobox(top, values=labels, state="readonly", width=52)
         cmb.current(0)
         cmb.pack(side="left", padx=6)
-        ttk.Label(w, text="FileID di PPtr: 0 = file ini, n = baris ke-n di bawah. "
-                          "Mengubah urutan/menghapus baris bisa merusak referensi.",
+        ttk.Label(w, text=tr_("FileID di PPtr: 0 = file ini, n = baris ke-n di bawah. "
+                          "Mengubah urutan/menghapus baris bisa merusak referensi."),
                   foreground="#777777", padding=(8, 0, 8, 4)).pack(anchor="w")
         fr = ttk.Frame(w)
         fr.pack(fill="both", expand=True, padx=8)
         cols = ("idx", "path", "type", "guid", "open")
         tv = ttk.Treeview(fr, columns=cols, show="headings", selectmode="browse")
-        for c, t, wd in (("idx", "FileID", 55), ("path", "Path", 330), ("type", "Tipe", 50),
-                         ("guid", "GUID", 170), ("open", "Terbuka sebagai", 170)):
+        for c, t, wd in (("idx", "FileID", 55), ("path", "Path", 330), ("type", tr_("Tipe"), 50),
+                         ("guid", "GUID", 170), ("open", tr_("Terbuka sebagai"), 170)):
             tv.heading(c, text=t)
             tv.column(c, width=wd, anchor="w")
         sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
@@ -8639,51 +9570,51 @@ class App(_Base):
             refresh()
             if self.cur_pid is not None and self.cur_pid in self.all_objs:
                 self.show_object(self.cur_pid, keep=True)
-            self.say(msg + "  (Save untuk menyimpan ke file)")
+            self.say(msg + tr_("  (Save untuk menyimpan ke file)"))
 
         def add():
-            dlg = PathDialog(w, "Tambah dependency", "", self._path_suggestions())
+            dlg = PathDialog(w, tr_("Tambah dependency"), "", self._path_suggestions())
             regrab()
             if dlg.result is None:
                 return
             try:
                 self._add_external(cur_sf(), dlg.result)
             except Exception as e:
-                messagebox.showerror("Tambah gagal", str(e), parent=w)
+                messagebox.showerror(tr_("Tambah gagal"), str(e), parent=w)
                 return
-            changed("Dependency ditambahkan: FileID %d = %s"
+            changed(tr_("Dependency ditambahkan: FileID %d = %s")
                     % (len(cur_sf().externals), dlg.result))
 
         def edit(_e=None):
             i = selected()
             if i is None:
-                messagebox.showinfo("Pilih baris", "Pilih dulu dependency yang mau diganti.",
+                messagebox.showinfo(tr_("Pilih baris"), tr_("Pilih dulu dependency yang mau diganti."),
                                     parent=w)
                 return
             ext = cur_sf().externals[i - 1]
-            dlg = PathDialog(w, "Ganti dependency #%d" % i,
+            dlg = PathDialog(w, tr_("Ganti dependency #%d") % i,
                              str(getattr(ext, "path", "") or ""), self._path_suggestions())
             regrab()
             if dlg.result is None:
                 return
             ext.path = dlg.result
-            changed("Dependency #%d diganti menjadi %s" % (i, dlg.result))
+            changed(tr_("Dependency #%d diganti menjadi %s") % (i, dlg.result))
 
         def remove():
             i = selected()
             if i is None:
-                messagebox.showinfo("Pilih baris", "Pilih dulu dependency yang mau dihapus.",
+                messagebox.showinfo(tr_("Pilih baris"), tr_("Pilih dulu dependency yang mau dihapus."),
                                     parent=w)
                 return
             n = len(cur_sf().externals)
-            warn = "Hapus dependency #%d?" % i
+            warn = tr_("Hapus dependency #%d?") % i
             if i < n:
-                warn += ("\n\nBaris sesudahnya akan bergeser, jadi PPtr dengan FileID > %d "
-                         "bisa menunjuk ke file yang salah." % i)
-            if not messagebox.askyesno("Hapus dependency", warn, parent=w):
+                warn += (tr_("\n\nBaris sesudahnya akan bergeser, jadi PPtr dengan FileID > %d "
+                         "bisa menunjuk ke file yang salah.") % i)
+            if not messagebox.askyesno(tr_("Hapus dependency"), warn, parent=w):
                 return
             del cur_sf().externals[i - 1]
-            changed("Dependency #%d dihapus" % i)
+            changed(tr_("Dependency #%d dihapus") % i)
 
         def open_tab():
             i = selected()
@@ -8691,8 +9622,8 @@ class App(_Base):
                 return
             di = self._resolve_ext(str(getattr(cur_sf().externals[i - 1], "path", "") or ""))
             if di is None:
-                messagebox.showinfo("Belum terbuka", "File ini belum terbuka. Pakai "
-                                    "'Buka yang belum terbuka'.", parent=w)
+                messagebox.showinfo(tr_("Belum terbuka"), tr_("File ini belum terbuka. Pakai "
+                                    "'Buka yang belum terbuka'."), parent=w)
                 return
             w.destroy()
             self._select_doc(di)
@@ -8704,13 +9635,13 @@ class App(_Base):
 
         bf = ttk.Frame(w, padding=8)
         bf.pack(fill="x")
-        ttk.Button(bf, text="Tambah...", command=add).pack(side="left")
-        ttk.Button(bf, text="Ganti...", command=edit).pack(side="left", padx=(6, 0))
-        ttk.Button(bf, text="Hapus", command=remove).pack(side="left", padx=(6, 0))
-        ttk.Button(bf, text="Buka tab-nya", command=open_tab).pack(side="left", padx=(16, 0))
-        ttk.Button(bf, text="Buka yang belum terbuka", command=open_missing
+        ttk.Button(bf, text=tr_("Tambah..."), command=add).pack(side="left")
+        ttk.Button(bf, text=tr_("Ganti..."), command=edit).pack(side="left", padx=(6, 0))
+        ttk.Button(bf, text=tr_("Hapus"), command=remove).pack(side="left", padx=(6, 0))
+        ttk.Button(bf, text=tr_("Buka tab-nya"), command=open_tab).pack(side="left", padx=(16, 0))
+        ttk.Button(bf, text=tr_("Buka yang belum terbuka"), command=open_missing
                    ).pack(side="left", padx=(6, 0))
-        ttk.Button(bf, text="Tutup", command=w.destroy).pack(side="right")
+        ttk.Button(bf, text=tr_("Tutup"), command=w.destroy).pack(side="right")
         tv.bind("<Double-1>", edit)
         cmb.bind("<<ComboboxSelected>>", lambda e: refresh())
         refresh()
@@ -8732,18 +9663,18 @@ class App(_Base):
             try:
                 if not os.path.exists(path + ".bak"):
                     shutil.copy2(path, path + ".bak")
-                    self.say("Backup dibuat: %s.bak" % path)
+                    self.say(tr_("Backup dibuat: %s.bak") % path)
                 self._write(path, d["env"])
             except Exception as e:
-                messagebox.showerror("Save gagal", "%s\n\n%s" % (path, e))
-                self.say("GAGAL save: %s" % e)
+                messagebox.showerror(tr_("Save gagal"), "%s\n\n%s" % (path, e))
+                self.say(tr_("GAGAL save: %s") % e)
                 ok = False
                 continue
             d["dirty"] = False
             d.pop("via_hier", None)
             if d["all_objs"] is self.all_objs:
                 self.dirty = False
-            self.say("Tersimpan: %s" % path)
+            self.say(tr_("Tersimpan: %s") % path)
         self._usage_cache = None
         self._refresh_tabs()
         self._update_title()
@@ -8759,7 +9690,7 @@ class App(_Base):
         if extra:
             return self._save_docs(extra + ([cur] if cur["dirty"] and cur not in extra else []))
         if not self.dirty and not messagebox.askyesno("Save",
-                                                      "Belum ada perubahan. Tetap simpan?"):
+                                                      tr_("Belum ada perubahan. Tetap simpan?")):
             return False
         return self._save_docs([cur])
 
@@ -8767,24 +9698,24 @@ class App(_Base):
         self._stash()
         todo = [d for d in self.docs if d["dirty"]]
         if not todo:
-            self.say("Tidak ada file yang berubah.")
+            self.say(tr_("Tidak ada file yang berubah."))
             return True
         return self._save_docs(todo)
 
     def save_as(self):
         if self.env is None:
             return False
-        p = filedialog.asksaveasfilename(title="Simpan sebagai",
+        p = filedialog.asksaveasfilename(title=tr_("Simpan sebagai"),
                                          initialfile=os.path.basename(self.path))
         if not p:
             return False
         try:
             self._write(p)
         except Exception as e:
-            messagebox.showerror("Save gagal", str(e))
-            self.say("GAGAL save: %s" % e)
+            messagebox.showerror(tr_("Save gagal"), str(e))
+            self.say(tr_("GAGAL save: %s") % e)
             return False
-        self.say("Tersimpan: %s" % p)
+        self.say(tr_("Tersimpan: %s") % p)
         return True
 
     def ask_save_changes(self, name):
@@ -8792,10 +9723,10 @@ class App(_Base):
         Fokus awal di 'Batal', jadi Enter/Spasi tidak sengaja menyimpan."""
         res = {"v": "cancel"}
         dlg = tk.Toplevel(self)
-        dlg.title("Perubahan belum disimpan")
+        dlg.title(tr_("Perubahan belum disimpan"))
         dlg.transient(self)
         dlg.resizable(False, False)
-        ttk.Label(dlg, text="%s punya perubahan yang belum disimpan." % name,
+        ttk.Label(dlg, text=tr_("%s punya perubahan yang belum disimpan.") % name,
                   padding=(16, 14, 16, 8)).pack()
 
         def done(v):
@@ -8804,9 +9735,9 @@ class App(_Base):
 
         bf = ttk.Frame(dlg, padding=(16, 4, 16, 14))
         bf.pack()
-        ttk.Button(bf, text="Simpan", command=lambda: done("save")).pack(side="left", padx=3)
-        ttk.Button(bf, text="Jangan simpan", command=lambda: done("discard")).pack(side="left", padx=3)
-        cancel = ttk.Button(bf, text="Batal", command=lambda: done("cancel"))
+        ttk.Button(bf, text=tr_("Simpan"), command=lambda: done("save")).pack(side="left", padx=3)
+        ttk.Button(bf, text=tr_("Jangan simpan"), command=lambda: done("discard")).pack(side="left", padx=3)
+        cancel = ttk.Button(bf, text=tr_("Batal"), command=lambda: done("cancel"))
         cancel.pack(side="left", padx=3)
         dlg.protocol("WM_DELETE_WINDOW", lambda: done("cancel"))
         dlg.bind("<Escape>", lambda e: done("cancel"))
@@ -8822,7 +9753,7 @@ class App(_Base):
     def confirm_discard(self):
         if not self.dirty:
             return True
-        r = self.ask_save_changes(os.path.basename(self.path or "file ini"))
+        r = self.ask_save_changes(os.path.basename(self.path or tr_("file ini")))
         if r == "cancel":
             return False
         if r == "save":

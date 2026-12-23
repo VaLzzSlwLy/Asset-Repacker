@@ -49,6 +49,7 @@ import copy
 import importlib.util
 import json
 import math
+import io
 import os
 import re
 import shutil
@@ -104,6 +105,13 @@ GZ_ORANGE = "#ffa028"
 
 
 # ============================================================ parser OBJ (hasil export UnityPy)
+def fmt_num(v):
+    """Angka float rapi untuk kolom isian: 0.300000012 -> 0.3, -0 -> 0.
+    7 digit signifikan = presisi float32 Unity, jadi nilainya tidak berubah."""
+    t = "%.7g" % float(v)
+    return "0" if t in ("-0", "0", "-0.0") else t
+
+
 def _faces(lines, nP, nT, nN):
     iv, it, inn = [], [], []
     for l in lines:
@@ -154,6 +162,43 @@ def parse_obj_text(text):
     T = np.array(tl, dtype=np.float64).reshape(-1, 2)
     N = np.array(nl, dtype=np.float64).reshape(-1, 3)
     return P, T, N, [_faces(g, len(P), len(T), len(N)) for g in groups]
+
+
+def mesh_arrays(mesh):
+    """Mesh UnityPy -> format yang sama dengan parse_obj_text(mesh.export("obj")),
+    tapi langsung dari buffer (tanpa lewat teks OBJ, jauh lebih cepat untuk mesh besar)."""
+    from UnityPy.helpers.MeshHelper import MeshHandler
+    h = MeshHandler(mesh)
+    h.process()
+
+    def arr(data, width):
+        if data is None or not len(data):
+            return np.zeros((0, width), dtype=np.float64)
+        return np.nan_to_num(np.array(data, dtype=np.float64)[:, :width], posinf=0.0, neginf=0.0)
+
+    P, T, N = arr(h.m_Vertices, 3), arr(h.m_UV0, 2), arr(h.m_Normals, 3)
+    P[:, 0] *= -1                       # sama seperti exporter OBJ UnityPy
+    N[:, 0] *= -1
+    if not len(P):
+        return P, T, N, []
+    subs_src = mesh.m_SubMeshes
+    if h.m_IndexBuffer is not None and all(int(m.topology) == 0 for m in subs_src):
+        ib = np.array(h.m_IndexBuffer, dtype=np.int64)
+        size = 2 if h.m_Use16BitIndices else 4
+        tris = []
+        for m in subs_src:
+            a = m.firstByte // size
+            part = ib[a:a + m.indexCount]
+            tris.append(part[:len(part) // 3 * 3].reshape(-1, 3))
+    else:                               # strip / quad: biarkan UnityPy yang mengurai
+        tris = [np.array(t, dtype=np.int64).reshape(-1, 3) for t in h.get_triangles()]
+    subs = []
+    for t in tris:
+        if len(t):
+            f = t[:, ::-1].copy()       # balik urutan titik (ikut cermin X)
+            subs.append((f, f if len(T) else np.full_like(f, -1),
+                         f if len(N) else np.full_like(f, -1)))
+    return P, T, N, subs
 
 
 def quat_mat(x, y, z, w):
@@ -365,8 +410,77 @@ class GLView:
         f_color = vec4(color, alpha);
     }"""
 
+    # ---- grid lantai ala Blender: bidang tak hingga + sumbu merah/hijau, dihitung per-piksel ----
+    GVS = """
+    #version 330
+    in vec2 p;
+    out vec2 ndc;
+    void main() { ndc = p; gl_Position = vec4(p, 0.0, 1.0); }"""
+    GFS = """
+    #version 330
+    uniform mat4 inv_vp;     // clip -> ruang preview
+    uniform mat4 mvp;
+    uniform vec3 origin;     // titik silang sumbu (origin model) di ruang preview
+    uniform float unit;      // jarak garis paling halus
+    uniform float lod;       // 0..1 transisi mulus antar level (zoom)
+    uniform float maxd;      // jarak tempat grid memudar habis
+    in vec2 ndc;
+    out vec4 f_color;
+
+    float gline(vec2 c, float s) {
+        vec2 co = c / s;
+        vec2 d = max(fwidth(co), vec2(1e-6));
+        vec2 g = abs(fract(co - 0.5) - 0.5) / d;
+        float l = 1.0 - min(min(g.x, g.y), 1.0);
+        return l * (1.0 - smoothstep(0.2, 0.5, max(d.x, d.y)));   // garis terlalu rapat -> hilang
+    }
+    void main() {
+        vec4 a = inv_vp * vec4(ndc, -1.0, 1.0);
+        vec4 b = inv_vp * vec4(ndc,  1.0, 1.0);
+        vec3 n = a.xyz / a.w;
+        vec3 f = b.xyz / b.w;
+        vec3 dir = f - n;
+        float dy = abs(dir.y) < 1e-9 ? 1e-9 : dir.y;
+        float t = (origin.y - n.y) / dy;
+        vec3 pos = n + dir * t;
+        vec2 c = pos.xz - origin.xz;
+
+        float l0 = gline(c, unit);
+        float l1 = gline(c, unit * 10.0);
+        float l2 = gline(c, unit * 100.0);
+        float ga = max(l0 * 0.07 * (1.0 - lod),
+                   max(l1 * mix(0.13, 0.07, lod), l2 * 0.13 * lod));
+
+        float dist = length(pos - n);
+        float graz = smoothstep(0.0, 0.10, abs(normalize(dir).y));      // memudar di horizon
+        ga *= (1.0 - smoothstep(0.15 * maxd, maxd, dist)) * graz;
+        float fa = (1.0 - smoothstep(0.35 * maxd, maxd * 1.6, dist)) * graz;
+
+        float ax = (1.0 - min(abs(c.y) / max(fwidth(c.y), 1e-6), 1.0)) * 0.85 * fa;   // sumbu X (merah)
+        float az = (1.0 - min(abs(c.x) / max(fwidth(c.x), 1e-6), 1.0)) * 0.85 * fa;   // sumbu Z (hijau)
+
+        vec4 res = vec4(vec3(0.80) * ga, ga);
+        res = vec4(vec3(0.72, 0.22, 0.30) * ax, ax) + res * (1.0 - ax);
+        res = vec4(vec3(0.47, 0.64, 0.19) * az, az) + res * (1.0 - az);
+
+        if (t < 0.0 || t > 1.0 || res.a < 0.003) discard;
+        vec4 clip = mvp * vec4(pos, 1.0);
+        gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+        f_color = res;
+    }"""
+
     def __init__(self):
         self.ctx = moderngl.create_standalone_context()
+        self.show_grid = True
+        self.origin = np.zeros(3)
+        self.prog_grid = self.vao_grid = None
+        try:
+            self.prog_grid = self.ctx.program(vertex_shader=self.GVS, fragment_shader=self.GFS)
+            gq = self.ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
+            self.vao_grid = self.ctx.vertex_array(self.prog_grid, [(gq, "2f", "p")])
+        except Exception as e:     # shader grid gagal -> tanpa grid GPU
+            self.prog_grid = self.vao_grid = None
+            self.outline_err = str(e)[:100]
         self.prog = self.ctx.program(vertex_shader=self.VS, fragment_shader=self.FS)
         self.vbo = self.vao = self.vao_mask = None
         self.ranges, self.textures = [], {}
@@ -377,7 +491,8 @@ class GLView:
         self._data = self._order = self.base = None
         self.has_sel = False
         self.outline_ok = False
-        self.outline_err = ""
+        if not hasattr(self, "outline_err"):
+            self.outline_err = ""
         try:
             self.prog_mask = self.ctx.program(vertex_shader=self.MVS, fragment_shader=self.MFS)
             self.prog_ol = self.ctx.program(vertex_shader=self.OVS, fragment_shader=self.OFS)
@@ -455,6 +570,7 @@ class GLView:
             tx.repeat_x = tx.repeat_y = True
             self.textures[i] = tx
         self.radius = geo["radius"]
+        self.origin = -np.asarray(geo["center"], dtype=float)    # (0,0,0) model di ruang preview
 
     def _fbos(self, w, h):
         if self.size == (w, h):
@@ -531,6 +647,33 @@ class GLView:
                 self.prog["tex"].value = 0
             self.prog["use_tex"].value = 1 if tx is not None else 0
             self.vao.render(moderngl.TRIANGLES, vertices=count, first=first)
+        if self.show_grid and self.vao_grid is not None:
+            try:
+                lg = math.log10(max(d / 12.0, 1e-9))
+                fl = math.floor(lg)
+                inv_b = np.linalg.inv(P @ view).T.astype("f4").tobytes()
+                pg = self.prog_grid
+                pg["inv_vp"].write(inv_b)
+                pg["mvp"].write(mvp_b)
+                pg["origin"].value = tuple(float(v) for v in self.origin)
+                pg["unit"].value = float(10.0 ** fl)
+                pg["lod"].value = float(lg - fl)
+                pg["maxd"].value = float(d * 5.0 + self.radius * 2.0)
+                ctx.enable(moderngl.BLEND)
+                ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
+                try:
+                    self.fbo_ms.depth_mask = False
+                except Exception:
+                    pass
+                self.vao_grid.render(moderngl.TRIANGLE_STRIP)
+            except Exception as e:
+                self.outline_err = "grid: " + str(e)[:90]
+            finally:
+                try:
+                    self.fbo_ms.depth_mask = True
+                except Exception:
+                    pass
+                ctx.disable(moderngl.BLEND)
         ctx.copy_framebuffer(self.fbo, self.fbo_ms)
         self.outline_ok = False
         if self.vao_mask is not None and self.mask_fbo is not None and self.has_sel:
@@ -589,7 +732,49 @@ def _tex_tri(img, xs, ys, uv, tex, shade):
     img.paste(Image.fromarray(reg), (x0, y0))
 
 
-def soft_render(geo, w, h, cap, fast, yaw, pitch, zoom, pan, xform=None):
+def _soft_grid(dr, w, h, geo, R, pan, k, zoom):
+    """Grid lantai (bidang XZ di origin model) + sumbu, versi software (ortografis)."""
+    r = max(float(geo["radius"]), 1e-6)
+    org = -np.asarray(geo["center"], dtype=float)
+    pan = np.asarray(pan, dtype=float)
+    span = r * 3.5 / max(zoom, 0.05)
+    lg = math.log10(max(span / 6.0, 1e-9))
+    fl = math.floor(lg)
+    lod = lg - fl
+    u = 10.0 ** fl
+    bg = 43.0
+
+    def proj(P):
+        v = (np.asarray(P, dtype=float) - pan) @ R.T
+        return [(w / 2 + q[0] * k, h / 2 - q[1] * k) for q in v]
+
+    def col(a):
+        g = int(bg + (205.0 - bg) * a)
+        return (g, g, g)
+
+    def seg(p0, p1, c):
+        a, b = proj([p0, p1])
+        dr.line([a, b], fill=c, width=1)
+
+    for step, al in ((u, 0.07 * (1 - lod)), (u * 10, 0.13 + (0.07 - 0.13) * lod), (u * 100, 0.13 * lod)):
+        if al < 0.012 or span / step > 90:
+            continue
+        c = col(al)
+        x0, x1 = org[0] + math.floor((pan[0] - span - org[0]) / step) * step, pan[0] + span
+        z0, z1 = org[2] + math.floor((pan[2] - span - org[2]) / step) * step, pan[2] + span
+        x = x0
+        while x <= x1:
+            seg((x, org[1], pan[2] - span), (x, org[1], pan[2] + span), c)
+            x += step
+        z = z0
+        while z <= z1:
+            seg((pan[0] - span, org[1], z), (pan[0] + span, org[1], z), c)
+            z += step
+    seg((pan[0] - span, org[1], org[2]), (pan[0] + span, org[1], org[2]), (184, 56, 77))   # X merah
+    seg((org[0], org[1], pan[2] - span), (org[0], org[1], pan[2] + span), (120, 163, 48))  # Z hijau
+
+
+def soft_render(geo, w, h, cap, fast, yaw, pitch, zoom, pan, xform=None, grid=True):
     N = len(geo["tri"])
     sel = np.arange(N) if N <= cap else np.linspace(0, N - 1, cap).astype(int)
     R = rot_matrix(yaw, pitch)
@@ -639,6 +824,11 @@ def soft_render(geo, w, h, cap, fast, yaw, pitch, zoom, pan, xform=None):
     Xl, Yl, Cl = X.tolist(), Y.tolist(), col.tolist()
     img = Image.new("RGB", (w, h), (43, 43, 43))
     dr = ImageDraw.Draw(img)
+    if grid:
+        try:
+            _soft_grid(dr, w, h, geo, R, pan, k, zoom)
+        except Exception:
+            pass
     for i in order:
         if i in big:
             _tex_tri(img, X[i], Y[i], uv[i], textures[tid[i]], shade[i])
@@ -670,6 +860,7 @@ class PreviewPanel(ttk.Frame):
         self._tt, self._uidx = {}, {}
         self._job = 0                 # nomor job pemuatan preview (untuk membatalkan yang lama)
         self._scene_cache = {}        # (objs, root GO) -> parts + geometri dasar
+        self.ref = None               # (path file, PathID GameObject, (x, y, z)): patokan visual
         self._photo3, self._photot = None, None
         self._drag, self._pend, self._want_fast, self._cfg = None, None, False, None
         # Transform gizmo: shown by double-right-click; orange dot marks object origin.
@@ -684,6 +875,10 @@ class PreviewPanel(ttk.Frame):
         self._scene_mode = False
         self._selected_go = None
         self._preview_root = None
+        self._group = []            # multi-select: [(go, transform_pid, pose)]
+        self._sel_origins = []      # multi-select: [(go, posisi origin dunia)] untuk titik
+        self._multi = []            # GameObject yang dipilih bersamaan (>= 2)
+        self._view_key, self._keep_view = None, None
         # First-person navigation state (Unity-style right-click + WASD).
         self._fly_active = False
         self._fly_keys = set()
@@ -709,8 +904,12 @@ class PreviewPanel(ttk.Frame):
         top.pack(fill="x")
         self.info = tk.StringVar(value=self._base_info)
         ttk.Label(top, textvariable=self.info, padding=(4, 4)).pack(side="left")
-        ttk.Button(top, text="Reset", command=self.reset_view).pack(side="right", padx=4)
-        for _t, _v in (("Scale (R)", "scale"), ("Rotate (E)", "rotate"), ("Move (W)", "move")):
+        ttk.Button(top, text="Atur ulang", command=self.reset_view).pack(side="right", padx=4)
+        ttk.Button(top, text="Referensi...", command=self.ref_dialog).pack(side="right")
+        self._grid = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text="Grid", variable=self._grid,
+                        command=lambda: self._schedule(False)).pack(side="right", padx=2)
+        for _t, _v in (("Skala (R)", "scale"), ("Rotasi (E)", "rotate"), ("Geser (W)", "move")):
             ttk.Radiobutton(top, text=_t, value=_v, variable=self._tool,
                             command=self._redraw_overlay).pack(side="right", padx=2)
         self.note = tk.StringVar(value="")
@@ -721,12 +920,12 @@ class PreviewPanel(ttk.Frame):
         # Editor Transform Unity (local position / Euler rotation / local scale).
         self._tf_pid = None
         self._tf_vars = {}
-        self.tfbar = ttk.LabelFrame(self, text="Transform GameObject (local)")
+        self.tfbar = ttk.LabelFrame(self, text="Transform GameObject (lokal)")
         self.tfbar.pack(fill="x", padx=4, pady=(0, 4))
         self._tf_entries = {}
-        for row, (label, keys) in enumerate((("Position", ("px", "py", "pz")),
-                                              ("Rotation °", ("rx", "ry", "rz")),
-                                              ("Scale", ("sx", "sy", "sz")))):
+        for row, (label, keys) in enumerate((("Posisi", ("px", "py", "pz")),
+                                              ("Rotasi °", ("rx", "ry", "rz")),
+                                              ("Skala", ("sx", "sy", "sz")))):
             ttk.Label(self.tfbar, text=label, width=10).grid(row=row, column=0, sticky="w", padx=(4, 2), pady=1)
             for col, key in enumerate(keys, start=1):
                 var = tk.StringVar(value="0" if key[0] != "s" else "1")
@@ -735,7 +934,7 @@ class PreviewPanel(ttk.Frame):
                 ent.grid(row=row, column=col, sticky="ew", padx=2, pady=1)
                 ent.bind("<Return>", self._apply_transform_ui)
                 self._tf_entries[key] = ent
-        ttk.Button(self.tfbar, text="Apply Transform", command=self._apply_transform_ui).grid(
+        ttk.Button(self.tfbar, text="Terapkan", command=self._apply_transform_ui).grid(
             row=0, column=4, rowspan=3, sticky="ns", padx=5, pady=2)
         self.tfbar.columnconfigure(1, weight=1)
         self.tfbar.columnconfigure(2, weight=1)
@@ -777,7 +976,13 @@ class PreviewPanel(ttk.Frame):
         c.bind("<Motion>", self._gizmo_hover)
         c.bind("<Leave>", lambda e: self._set_hover(None))
         c.bind("<Escape>", self._gizmo_cancel)
-        c.bind("<ButtonPress-3>", self._gizmo_cancel)
+        # Klik kanan: menu Material & Texture (saat gizmo ditarik = batal).
+        c.bind("<ButtonPress-3>", self._context_menu)
+        if c.tk.call("tk", "windowingsystem") == "aqua":
+            c.bind("<Control-ButtonPress-1>", self._context_menu)
+            if tk.TkVersion < 8.7:      # macOS lama: klik kanan = tombol 2
+                c.bind("<ButtonPress-2>", self._press2_mac)
+                c.bind("<ButtonRelease-2>", self._release2_mac)
         c.bind("<KeyPress-w>", lambda e: self._set_tool("move"))
         c.bind("<KeyPress-e>", lambda e: self._set_tool("rotate"))
         c.bind("<KeyPress-r>", lambda e: self._set_tool("scale"))
@@ -895,10 +1100,7 @@ class PreviewPanel(ttk.Frame):
     def _mesh(self, ref):
         k = self._key(ref)
         if k not in self._mesh_cache:
-            text = ref[0][ref[1]].read().export("obj")
-            if isinstance(text, bytes):
-                text = text.decode("utf-8", "replace")
-            self._mesh_cache[k] = parse_obj_text(text)
+            self._mesh_cache[k] = mesh_arrays(read_obj(ref[0][ref[1]]))
         return self._mesh_cache[k]
 
     def _asset_name(self, ref):
@@ -912,7 +1114,7 @@ class PreviewPanel(ttk.Frame):
         k = self._key(ref)
         if k in self._full_cache:
             return self._full_cache[k]
-        tex = ref[0][ref[1]].read()
+        tex = read_obj(ref[0][ref[1]])
         img = tex.image
         if img is None:
             raise RuntimeError("tidak bisa didecode")
@@ -1204,13 +1406,13 @@ class PreviewPanel(ttk.Frame):
             vals = {"px": pos.get("x", 0), "py": pos.get("y", 0), "pz": pos.get("z", 0),
                     "rx": rot[0], "ry": rot[1], "rz": rot[2],
                     "sx": scale.get("x", 1), "sy": scale.get("y", 1), "sz": scale.get("z", 1)}
-            if self._preview_tf_id != tfpid:
-                self._preview_tf_id = tfpid
+            if self._preview_tf_id != (id(app.all_objs), tfpid):
+                self._preview_tf_id = (id(app.all_objs), tfpid)
                 self._preview_base_pos = np.array([vals["px"], vals["py"], vals["pz"]], dtype=float)
             self._preview_pos_delta = (np.zeros(3, dtype=float) if self._scene_mode else
                                        np.array([vals["px"], vals["py"], vals["pz"]], dtype=float) - self._preview_base_pos)
             for key, value in vals.items():
-                self._tf_vars[key].set("%.9g" % float(value))
+                self._tf_vars[key].set(fmt_num(value))
                 self._tf_entries[key].configure(state="normal")
         except Exception as e:
             self.note.set((self.note.get() + "\n" if self.note.get() else "") +
@@ -1259,6 +1461,117 @@ class PreviewPanel(ttk.Frame):
             # Leave preview usable even if an unusual Transform value cannot be interpreted.
             self._preview_pos_delta = np.zeros(3, dtype=float)
 
+    # ---- multi-select ----
+    def _tf_of(self, go):
+        """-> (objs, PathID Transform) untuk kunci hierarki `go`, atau None."""
+        ref = self.app.go_ref(go)
+        if ref is None:
+            return None
+        for pid, tn in self._comps(*ref):
+            if tn in TF_TYPES:
+                return (ref[0], pid)
+        return None
+
+    def _setup_group(self, poses):
+        """Target gizmo saat multi-select. Objek yang induknya juga terpilih dilewati
+        (sudah ikut bergerak bersama induknya, supaya tidak dobel)."""
+        app = self.app
+        self._sel_origins = [(g, np.array(poses[g]["pos"], dtype=float))
+                             for g in self._multi if g in poses]
+        parent = {c: p for p, kids in app.go_children.items() for c in kids}
+        chosen = set(self._multi)
+        group = []
+        for g in self._multi:
+            p, seen = parent.get(g), set()
+            while p is not None and p not in chosen and p not in seen:
+                seen.add(p)
+                p = parent.get(p)
+            tfp = self._tf_of(g)
+            if p is None and tfp is not None and g in poses:
+                group.append((g, tfp, poses[g]))
+        if not group:
+            return
+        self._group = group
+        pivot = np.mean([pose["pos"] for _g, _t, pose in group], axis=0)   # median point
+        self._owner_pose = dict(P=np.eye(3), Mw=np.eye(3), pos=pivot)
+
+    def _group_apply(self, A, d, kind):
+        """Terapkan transform dunia (ruang preview) ke tiap Transform di grup."""
+        app = self.app
+        Au, du = mx_mat(A), mx_vec(d)
+        pivot = self._owner_pose["pos"]
+        keys = ("m_LocalPosition", "m_LocalRotation", "m_LocalScale")
+        plan = []
+        for _go, (objs, tfp), pose in self._group:
+            tree = app.tt_in(app._doc_of(objs), tfp)
+            old = {k: dict(tree[k]) for k in keys}
+            new = {k: dict(v) for k, v in old.items()}
+            P, w = pose["P"], pose["pos"]
+            delta = np.linalg.pinv(P) @ (Au @ (w - pivot) + pivot + du - w)
+            for i, k in enumerate("xyz"):
+                new["m_LocalPosition"][k] = float(old["m_LocalPosition"][k] + delta[i])
+            if kind == "rot":
+                U, _s, Vt = np.linalg.svd(P)
+                Rp = U @ np.diag([1.0, 1.0, np.linalg.det(U @ Vt)]) @ Vt
+                q = old["m_LocalRotation"]
+                R = Rp.T @ Au @ Rp @ quat_mat(q["x"], q["y"], q["z"], q["w"])
+                new["m_LocalRotation"].update(mat_quat(R))
+            elif kind.startswith("scale"):
+                for i, k in enumerate("xyz"):
+                    v = pose["Mw"][:, i]
+                    n = float(np.linalg.norm(v))
+                    if n > 1e-12:
+                        v2 = Au @ v
+                        f = math.copysign(float(np.linalg.norm(v2)) / n, float(v2 @ v))
+                        new["m_LocalScale"][k] = float(old["m_LocalScale"][k] * f)
+            plan.append(((objs, tfp), tree, old, new))
+        done = []
+        try:
+            for ref, tree, old, new in plan:
+                done.append((ref, tree, old))
+                tree.update(new)
+                ref[0][ref[1]].save_typetree(tree)
+        except Exception as e:
+            for ref, tree, old in done:
+                tree.update(old)
+                ref[0][ref[1]].save_typetree(tree)
+            self.note.set("Transform grup gagal: " + str(e)[:140])
+            self.redraw()
+            return
+        self._transform_undo.append((None, [(r, o) for r, _tr, o, _n in plan], None, None))
+        del self._transform_undo[:-100]
+        self._group_commit([(r, t) for r, t, _o, _n in plan])
+
+    def _group_commit(self, items):
+        """Tandai semua file yang tersentuh sebagai berubah, lalu segarkan tampilan."""
+        app = self.app
+        for (objs, tfp), _tree in items:
+            if objs is not app.all_objs:
+                d = app._doc_of(objs)
+                d["dirty"] = d["via_hier"] = True
+        app._set_dirty(True)          # preview dibangun ulang dari data baru
+        for (objs, tfp), tree in items:
+            if objs is app.all_objs:
+                app._after_edit(tfp, tree)
+        app.hier_ready = False
+
+    def _group_undo(self, items):
+        app = self.app
+        try:
+            done = []
+            for (objs, tfp), old in items:
+                d = app._doc_of(objs)
+                if d is None:
+                    raise RuntimeError("file-nya sudah ditutup")
+                tree = app.tt_in(d, tfp)
+                for k, v in old.items():
+                    tree[k] = dict(v)
+                objs[tfp].save_typetree(tree)
+                done.append(((objs, tfp), tree))
+            self._group_commit(done)
+        except Exception as e:
+            self.note.set("Undo gagal: " + str(e)[:120])
+
     def _apply_transform_ui(self, _event=None, rebuild=True, extra=None):
         app = self.app
         tfpid = self._tf_pid
@@ -1273,7 +1586,7 @@ class PreviewPanel(ttk.Frame):
         old = {k: dict(tree.get(k) or {}) for k in ("m_LocalPosition", "m_LocalRotation", "m_LocalScale")}
         if not self._undoing_transform:
             snapshot = {k: dict(v) for k, v in old.items()}
-            self._transform_undo.append((tfpid, snapshot, extra))
+            self._transform_undo.append((tfpid, snapshot, extra, app.all_objs))
             if len(self._transform_undo) > 100:
                 self._transform_undo.pop(0)
         try:
@@ -1306,9 +1619,13 @@ class PreviewPanel(ttk.Frame):
         if not self._transform_undo or self._tf_pid is None:
             self.note.set("Belum ada perubahan Transform untuk di-undo.")
             return "break"
-        tfpid, snapshot, extra = self._transform_undo.pop()
-        if tfpid != self._tf_pid or tfpid not in self.app.all_objs:
-            self.note.set("Undo dibatalkan: objek Transform sudah berganti.")
+        tfpid, snapshot, extra, objs = self._transform_undo.pop()
+        if tfpid is None:                       # undo grup (multi-select)
+            self._group_undo(snapshot)
+            return "break"
+        if tfpid != self._tf_pid or objs is not self.app.all_objs:
+            self._transform_undo.append((tfpid, snapshot, extra, objs))
+            self.note.set("Pilih lagi objek yang diubah terakhir, lalu Ctrl+Z.")
             return "break"
         try:
             tree = self.app.tt(tfpid)
@@ -1322,7 +1639,7 @@ class PreviewPanel(ttk.Frame):
                     "rx":rot[0],"ry":rot[1],"rz":rot[2],
                     "sx":scale.get("x",1),"sy":scale.get("y",1),"sz":scale.get("z",1)}
             for key, value in vals.items():
-                self._tf_vars[key].set("%.9g" % float(value))
+                self._tf_vars[key].set(fmt_num(value))
             self.app._set_dirty(True)
             self.app._after_edit(tfpid, tree)
             if extra is not None and extra["epoch"] == self._epoch and self.geo is not None:
@@ -1369,6 +1686,10 @@ class PreviewPanel(ttk.Frame):
     def invalidate(self):
         """Dipanggil App saat ada edit: buang cache scene supaya preview dibangun ulang."""
         self._scene_cache.clear()
+        self._uidx.clear()            # indeks pemakai mesh juga bisa berubah
+        self.dirty = True             # tab Preview dimuat ulang saat ditampilkan lagi
+        if self.winfo_ismapped():     # kalau Preview sedang terlihat, langsung refresh
+            self.after_idle(self.refresh)
 
     def refresh(self):
         self.dirty = False
@@ -1381,6 +1702,11 @@ class PreviewPanel(ttk.Frame):
             except Exception:
                 pid = None
         self.pid = pid
+        if self.geo is not None and self._view_key is not None:
+            self._keep_view = (self._view_key, np.array(self.geo["center"], dtype=float),
+                               float(self.geo["radius"]))
+        self._view_key, self._group, self._multi = None, [], []
+        self._sel_origins = []
         self._job += 1                # batalkan pemuatan sebelumnya yang masih jalan
         self.geo, self.textures = None, []
         self._owner_pose, self._sel_pts, self._hover, self._gz_msg = None, None, None, ""
@@ -1399,7 +1725,7 @@ class PreviewPanel(ttk.Frame):
             else:
                 tn = o.type.name
                 here = (app.all_objs, pid)
-                owner = app._go_owner_of(pid)
+                owner = app.key_of(app._go_owner_of(pid))     # kunci hierarki
                 self._selected_go = owner
                 self._preview_root = self._scene_root_for(owner) if owner is not None else None
                 # Hierarchy preview: show the whole root assembly. The selected GameObject
@@ -1414,8 +1740,16 @@ class PreviewPanel(ttk.Frame):
                     for sl in tex_slots(app.tt(pid)):
                         self._add_tex(self._resolve(app.all_objs, sl[1], pid), sl[0])
                 elif owner is not None:
-                    job["walk_root"] = self._preview_root if self._scene_mode else owner
-                    job["active"] = self._descendants_including(owner)
+                    sel = [g for g in app.multi_go if app.go_ref(g) is not None]
+                    self._multi = sel if len(sel) > 1 and owner in sel else []
+                    roots, active = [], set()
+                    for g in (self._multi or [owner]):
+                        r = self._scene_root_for(g)
+                        if r not in roots:
+                            roots.append(r)
+                        active |= self._descendants_including(g)
+                    job["walk_root"] = tuple(sorted(roots))
+                    job["active"] = active
         except Exception as e:
             self.geo, self.textures = None, []
             self._base_info = "Preview gagal: %s" % str(e)[:150]
@@ -1450,26 +1784,138 @@ class PreviewPanel(ttk.Frame):
                       fill="#bbbbbb", text="Memuat preview...\n" + txt, justify="center")
         self.after(1, lambda: self._pump(tok, gen))
 
+    # ------------------------------------------------------------ referensi (body dll)
+    def _roots_of(self, d):
+        """[(nama, PathID)] GameObject paling atas di satu file."""
+        objs, out = d["all_objs"], []
+        for pid, o in objs.items():
+            if o.type.name not in TF_TYPES:
+                continue
+            try:
+                t = self._tree((objs, pid))
+                if t["m_Father"].get("m_PathID", 0):
+                    continue
+                g = t["m_GameObject"]["m_PathID"]
+                out.append((self._tree((objs, g)).get("m_Name", ""), g))
+            except Exception:
+                continue
+        return sorted(out, key=lambda x: x[0].lower())
+
+    def _ref_parts(self):
+        """Mesh milik GameObject referensi (yang aktif saja), digeser sebesar offset."""
+        if self.ref is None:
+            return []
+        path, root, off = self.ref
+        di = self.app._find_doc_by_path(path)
+        if di is None or root not in self.app.docs[di]["all_objs"]:
+            return []
+        parts, seen = [], set()
+        stack = [(self.app.docs[di]["all_objs"], root, np.eye(3), np.array(off, dtype=float), True)]
+        while stack and len(parts) < 600:
+            objs, g, M, t, is_root = stack.pop()
+            if (id(objs), g) in seen:
+                continue
+            seen.add((id(objs), g))
+            try:
+                if not is_root and not self._tree((objs, g)).get("m_IsActive", True):
+                    continue
+                mesh, mats, tfp = self._go_mesh_mats(objs, g)
+                tr = self._tree((objs, tfp))
+                lp, lr, ls = tr["m_LocalPosition"], tr["m_LocalRotation"], tr["m_LocalScale"]
+                M2 = M @ quat_mat(lr["x"], lr["y"], lr["z"], lr["w"]) @ np.diag(
+                    [ls["x"], ls["y"], ls["z"]])
+                # posisi root diabaikan: root referensi ditaruh di titik offset
+                t2 = t if is_root else t + M @ np.array([lp["x"], lp["y"], lp["z"]])
+            except Exception as e:
+                self.errors.append("referensi #%s dilewati: %s" % (g, str(e)[:60]))
+                continue
+            if mesh:
+                parts.append(dict(mesh=mesh, M=M2, t=t2, mats=mats, owner=-1, selected=False))
+            for ptr in tr.get("m_Children", []):
+                c = self._resolve(objs, ptr, tfp)
+                if c is None:
+                    continue
+                try:
+                    cg = self._tree(c)["m_GameObject"]["m_PathID"]
+                except Exception:
+                    continue
+                stack.append((c[0], cg, M2, t2, False))
+        return parts
+
+    def set_ref(self, ref):
+        self.ref = ref
+        self._scene_cache.clear()
+        self.set_object(self.pid)
+
+    def ref_dialog(self):
+        app = self.app
+        app._stash()
+        rows = []
+        for d in app.docs:
+            fn = os.path.basename(d["path"] or "")
+            rows += [(name, pid, d["path"], fn) for name, pid in self._roots_of(d)]
+        if not rows:
+            messagebox.showinfo("Referensi", "Buka dulu file body bus-nya.")
+            return
+        w = tk.Toplevel(self)
+        w.title("Referensi di preview (tidak ikut disimpan)")
+        w.transient(app)
+        lb = tk.Listbox(w, width=80, height=14, exportselection=False)
+        lb.pack(fill="both", expand=True, padx=8, pady=8)
+        for i, (name, pid, path, fn) in enumerate(rows):
+            lb.insert("end", "%s   #%d   [%s]" % (name, pid, fn))
+            if self.ref and self.ref[:2] == (path, pid):
+                lb.selection_set(i)
+                lb.see(i)
+        bar = ttk.Frame(w, padding=8)
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Geser referensi X Y Z:").pack(side="left")
+        vals = [tk.StringVar(value=fmt_num(v)) for v in (self.ref[2] if self.ref else (0, 0, 0))]
+        for v in vals:
+            ttk.Entry(bar, textvariable=v, width=8).pack(side="left", padx=2)
+
+        def apply():
+            sel = lb.curselection()
+            if not sel:
+                return
+            try:
+                off = tuple(float(v.get().replace(",", ".")) for v in vals)
+            except ValueError:
+                messagebox.showerror("Referensi", "Offset harus angka.", parent=w)
+                return
+            self.set_ref((rows[sel[0]][2], rows[sel[0]][1], off))
+
+        def clear():
+            self.set_ref(None)
+            w.destroy()
+
+        ttk.Button(bar, text="Hapus referensi", command=clear).pack(side="right")
+        ttk.Button(bar, text="Pasang", command=apply).pack(side="right", padx=6)
+        lb.bind("<Double-Button-1>", lambda e: apply())
+
     def _walk_gen(self, owner, parts, poses):
-        """Telusuri hierarki dari `owner` (iteratif, yield tiap GameObject)."""
+        """Telusuri hierarki dari tiap root di `owner` (iteratif, yield tiap GameObject)."""
         app = self.app
         if not app.hier_ready:
             app.build_hierarchy()
-        objs = app.all_objs
-        stack = [(owner, np.eye(3), np.zeros(3), 0)]
+        objs = app.host_objs
+        stack = [(r, np.eye(3), np.zeros(3), 0) for r in reversed(owner)]
         while stack:
             g, M, t, depth = stack.pop()
             if depth > 12 or len(parts) > 300:
                 continue
             M2, t2 = M, t
+            ref = app.go_ref(g)
+            if ref is None:
+                continue
             try:
-                mesh, mats, tfp = self._go_mesh_mats(objs, g)
+                mesh, mats, tfp = self._go_mesh_mats(*ref)
             except Exception as e:
                 mesh, mats, tfp = None, [], None
-                self.errors.append("GameObject #%s dilewati: %s" % (g, str(e)[:65]))
+                self.errors.append("GameObject #%s dilewati: %s" % (ref[1], str(e)[:65]))
             if tfp is not None:
                 try:
-                    tr = app.tt(tfp)
+                    tr = self._tree((ref[0], tfp))
                     lp, lr, ls = (tr.get("m_LocalPosition"), tr.get("m_LocalRotation"),
                                   tr.get("m_LocalScale"))
                     R = quat_mat(lr["x"], lr["y"], lr["z"], lr["w"])
@@ -1522,15 +1968,16 @@ class PreviewPanel(ttk.Frame):
             parts, entry = job["parts"], None
             wr = job["walk_root"]
             if wr is not None:
-                ck = (id(app.all_objs), wr)
+                ck = (id(app.host_objs), wr, self.ref)
                 entry = self._scene_cache.get(ck)
-                if entry is not None and entry["objs"] is not app.all_objs:
+                if entry is not None and entry["objs"] is not app.host_objs:
                     entry = None
                 if entry is None:
                     wparts, poses = [], {}
                     for _ in self._walk_gen(wr, wparts, poses):
                         yield "Membaca hierarki... (%d mesh)" % len(wparts)
-                    entry = dict(objs=app.all_objs, parts=wparts, poses=poses,
+                    wparts += self._ref_parts()
+                    entry = dict(objs=app.host_objs, parts=wparts, poses=poses,
                                  geo=None, textures=[])
                     self._scene_cache[ck] = entry
                     while len(self._scene_cache) > 3:
@@ -1539,6 +1986,9 @@ class PreviewPanel(ttk.Frame):
                 pose = entry["poses"].get(self._selected_go)
                 if pose is not None:
                     self._owner_pose = {k: np.array(v, dtype=float) for k, v in pose.items()}
+                self._view_key = ck
+                if self._multi:
+                    self._setup_group(entry["poses"])
             if entry is not None and entry["geo"] is not None:
                 # cache kena: cukup tandai ulang segitiga mana yang terpilih
                 base = entry["geo"]
@@ -1601,7 +2051,15 @@ class PreviewPanel(ttk.Frame):
                 notes.append("GameObject ini dan anak-anaknya tidak punya MeshFilter/"
                              "SkinnedMeshRenderer. Coba klik GameObject lain.")
         self.note.set("\n".join(notes))
+        keep, self._keep_view = self._keep_view, None
+        if keep and self.geo is not None and keep[0] == self._view_key:
+            # root yang sama: kamera tetap di tempat walau bounding box berubah
+            self.pan = self.pan + keep[1] - np.asarray(self.geo["center"], dtype=float)
+            self.zoom = max(0.05, min(50.0, self.zoom * float(self.geo["radius"]) / keep[2]))
         self._load_transform_ui()
+        if self._group:
+            self.note.set("%d objek dipilih: gizmo menggerakkan semuanya. "
+                          "Kolom Transform cuma untuk objek aktif." % len(self._group))
         if not self._scene_mode:
             self._apply_root_transform_to_geo()
         self.btn_dep.pack_forget()
@@ -1848,6 +2306,25 @@ class PreviewPanel(ttk.Frame):
         self._draw_selection_box(c, cam)
         if self._gz_enabled():
             self._draw_gizmo_items(c, cam)
+        self._draw_origins(c, cam)
+
+    def _draw_origins(self, c, cam):
+        """Titik origin tiap objek terpilih (ala Blender): aktif = kuning, lainnya = oranye."""
+        if not self._sel_origins or self._owner_pose is None:
+            return
+        center = np.asarray(self.geo["center"], dtype=float)
+        pivot, A, d = self._origin_L(), self._live["A"], self._live["d"]
+        # yang aktif digambar terakhir supaya tidak ketutupan
+        for go, pos in sorted(self._sel_origins, key=lambda it: it[0] == self._selected_go):
+            q = A @ (mx_vec(pos) - center - pivot) + pivot + d     # ikut bergerak saat ditarik
+            pt = self._scr1(cam, q)
+            if pt is None:
+                continue
+            active = go == self._selected_go
+            r = 5 if active else 4
+            c.create_oval(pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r,
+                          fill="#ffe14d" if active else "#ff7a00", outline="#1a1a1a",
+                          tags=("ov",))
 
     def _selection_outline(self, cam):
         """Outline siluet luar objek terpilih -> PhotoImage (atau None). Di-cache."""
@@ -1862,8 +2339,8 @@ class PreviewPanel(ttk.Frame):
         sel = np.flatnonzero(np.asarray(geo["selected"], dtype=bool))
         if not len(sel):
             return None
-        if len(sel) > 400000:
-            sel = sel[::int(math.ceil(len(sel) / 400000.0))]
+        if len(sel) > 80000:          # outline dihitung ulang tiap kamera gerak: cukup sampel
+            sel = sel[::int(math.ceil(len(sel) / 80000.0))]
         from PIL import ImageChops, ImageFilter
         P = geo["tri"][sel] - np.asarray(geo["center"], dtype=float)
         if xf is not None:
@@ -2008,8 +2485,9 @@ class PreviewPanel(ttk.Frame):
                     c.create_line(xs[s], ys[s], xs[s + 1], ys[s + 1], fill=col,
                                   width=3 if front else 1, tags=("ov",))
         # titik origin (oranye, seperti Blender)
-        c.create_oval(p0[0] - 4, p0[1] - 4, p0[0] + 4, p0[1] + 4, fill=GZ_ORANGE,
-                      outline="#ffd9a0", tags=("ov",))
+        if not self._group:        # mode grup: pusat gizmo = titik tengah, bukan origin objek
+            c.create_oval(p0[0] - 4, p0[1] - 4, p0[0] + 4, p0[1] + 4, fill=GZ_ORANGE,
+                          outline="#ffd9a0", tags=("ov",))
         if drag and self._gz_msg:
             c.create_text(drag["mx"] + 16, drag["my"] - 16, text=self._gz_msg, anchor="w",
                           fill="#ffffff", font=("Segoe UI", 10, "bold"), tags=("ov",))
@@ -2020,7 +2498,7 @@ class PreviewPanel(ttk.Frame):
         if self._gizmo_drag is not None:
             return
         self._click = (e.x, e.y)          # kandidat klik-pilih (batal kalau kena gizmo / digeser)
-        if not self._gz_enabled():
+        if not self._gz_enabled() or e.state & 0x1:      # Shift+klik = tambah/kurangi seleksi
             return
         hit = self._gz_hit(e.x, e.y)
         if hit is None:
@@ -2082,8 +2560,10 @@ class PreviewPanel(ttk.Frame):
         return "break"
 
     def _gz_set_fields(self, **vals):
+        if self._group:
+            return                  # mode grup: kolom objek aktif jangan diisi nilai pivot
         for k, v in vals.items():
-            self._tf_vars[k].set("%.9g" % float(v))
+            self._tf_vars[k].set(fmt_num(v))
 
     def _gizmo_motion(self, e):
         g = self._gizmo_drag
@@ -2175,7 +2655,7 @@ class PreviewPanel(ttk.Frame):
             click, self._click = self._click, None
             if click is not None and _e is not None and \
                     math.hypot(_e.x - click[0], _e.y - click[1]) <= 5:
-                self._pick(_e.x, _e.y)
+                self._pick(_e.x, _e.y, bool(_e.state & 0x1))
             return
         self._gizmo_drag = None
         self._gz_msg = ""
@@ -2183,6 +2663,10 @@ class PreviewPanel(ttk.Frame):
         if (not d.any()) and np.allclose(A2, np.eye(3)):
             self._load_transform_ui()
             self.redraw()
+            return "break"
+        if self._group:
+            self._group_apply(A2, d, g["kind"])
+            self._live = {"A": np.eye(3), "d": np.zeros(3)}
             return "break"
         pose = self._owner_pose
         pre = dict(epoch=self._epoch, acc=(self._acc[0].copy(), self._acc[1].copy()),
@@ -2225,14 +2709,14 @@ class PreviewPanel(ttk.Frame):
         qv = np.cross(tv, e1)
         v = (qv @ rd) * inv
         t = np.einsum("ij,ij->i", e2, qv) * inv
-        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
+        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (geo["owner"] != -1)
         if not hit.any():
             return None
         idx = np.flatnonzero(hit)
         owner = int(geo["owner"][idx[np.argmin(t[idx])]])
-        return owner if owner >= 0 else None
+        return owner if owner != -1 else None
 
-    def _pick(self, x, y):
+    def _pick(self, x, y, toggle=False):
         if self.geo is None:
             return
         try:
@@ -2242,9 +2726,7 @@ class PreviewPanel(ttk.Frame):
             return
         if owner is None:
             return                                    # klik ruang kosong: abaikan
-        if owner == self._selected_go:
-            return                                    # sudah terpilih
-        self.app.goto_object(owner)                   # sinkron ke Hierarchy/Komponen/Field
+        self.app.pick_go(owner, toggle)               # sinkron ke Hierarchy/Komponen/Field
 
     def _gizmo_cancel(self, _e=None):
         if self._gizmo_drag is None:
@@ -2255,6 +2737,78 @@ class PreviewPanel(ttk.Frame):
         self._load_transform_ui()
         self.redraw()
         self.note.set("Transformasi dibatalkan.")
+        return "break"
+
+    # ------------------------------------------------------------- menu klik kanan
+    def _press2_mac(self, e):
+        self._rclick = (e.x, e.y)
+        self._press(e, "orbit")
+
+    def _release2_mac(self, e):
+        self._release(e)
+        x, y = getattr(self, "_rclick", (-99, -99))
+        if abs(e.x - x) < 4 and abs(e.y - y) < 4:
+            self._context_menu(e)
+
+    def _menu_target(self, x, y):
+        """GameObject di bawah kursor; kalau ruang kosong, pakai yang sedang terpilih."""
+        if self.geo is None:
+            return None
+        try:
+            owner = self._pick_at(x, y)
+        except Exception:
+            owner = None
+        if owner is None:
+            owner = self._selected_go
+        if owner is None and self.pid in self.app.all_objs:     # Mesh dipilih langsung
+            users = self._users_index(self.app.all_objs).get((id(self.app.all_objs), self.pid))
+            if users:
+                owner = self.app.key_of(self.app._go_owner_of(users[0]))
+        return owner
+
+    def _context_menu(self, e):
+        if self._gizmo_drag is not None:
+            return self._gizmo_cancel()
+        go = self._menu_target(e.x, e.y)
+        if go is None:
+            return "break"
+        ref = self.app.go_ref(go)
+        if ref is None:
+            return "break"
+        if (go != self._selected_go and go not in self._multi) or ref[0] is not self.app.all_objs:
+            self.app.select_key(go)
+        go = ref[1]                       # dari sini: PathID di file pemiliknya
+        old = getattr(self, "_menu", None)
+        if old is not None:
+            old.destroy()
+        m = self._menu = tk.Menu(self, tearoff=0)
+        try:
+            name = self.app.tt(go).get("m_Name", "") or "#%d" % go
+            ed = SlotEditor(self.app, self.app.docs[self.app.cur_doc], go)
+        except Exception as ex:
+            self.note.set("Menu material gagal: %s" % str(ex)[:100])
+            return "break"
+        m.add_command(label=name, state="disabled")
+        m.add_separator()
+        if ed.rend is None:
+            m.add_command(label="(tidak punya renderer)", state="disabled")
+        else:
+            m.add_command(label="Material & Texture...", command=lambda: self.app.material_panel(go))
+            tris = ed.submeshes()
+            sub = tk.Menu(m, tearoff=0)
+            for i in range(min(ed.slot_count(), 32)):
+                mat = ed.material(i)
+                prop = main_prop(read_tree(mat[1])) if mat else None
+                label = "Submesh %d: %s" % (i, read_tree(mat[1]).get("m_Name", "") if mat
+                                            else "(tanpa material)")
+                sub.add_command(label=label, state="normal" if prop else "disabled",
+                                command=lambda i=i, p=prop: self.app.material_panel(go).replace(i, p))
+            m.add_cascade(label="Ganti texture cepat", menu=sub,
+                          state="normal" if tris or ed.materials() else "disabled")
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
         return "break"
 
     def redraw(self, fast=False):
@@ -2269,6 +2823,7 @@ class PreviewPanel(ttk.Frame):
         img = None
         if self._ensure_gl():
             try:
+                self.gl.show_grid = bool(self._grid.get())
                 img = self.gl.render(cw, ch, self.yaw, self.pitch, self.zoom, self.pan,
                                      self._live_xform())
                 self._gl_mode = True
@@ -2280,7 +2835,7 @@ class PreviewPanel(ttk.Frame):
             w, h = max(int(cw * s), 16), max(int(ch * s), 16)
             img = soft_render(self.geo, w, h, 12000 if fast else 60000, fast,
                               self.yaw, self.pitch, self.zoom, self.pan,
-                              xform=self._live_xform())
+                              xform=self._live_xform(), grid=bool(self._grid.get()))
             if (w, h) != (cw, ch):
                 img = img.resize((cw, ch), Image.NEAREST if fast else Image.BILINEAR)
         self._photo3 = ImageTk.PhotoImage(img)
@@ -2620,9 +3175,9 @@ def parse_obj(path, scale=1.0, flip_x=True, flip_v=False):
                 ny = u[2] * v[0] - u[0] * v[2]
                 nz = u[0] * v[1] - u[1] * v[0]
                 for vi in (a, b, c):
-                    acc[vi][0] -= nx
-                    acc[vi][1] -= ny
-                    acc[vi][2] -= nz
+                    acc[vi][0] += nx
+                    acc[vi][1] += ny
+                    acc[vi][2] += nz
         for i, n in enumerate(N):
             if n is None:
                 x, y, z = acc[i]
@@ -2647,14 +3202,196 @@ def _calc_normals(P, N, groups):
             ny = u[2] * v[0] - u[0] * v[2]
             nz = u[0] * v[1] - u[1] * v[0]
             for vi in (a, b, c):
-                acc[vi][0] -= nx
-                acc[vi][1] -= ny
-                acc[vi][2] -= nz
+                acc[vi][0] += nx
+                acc[vi][1] += ny
+                acc[vi][2] += nz
     for i, n in enumerate(N):
         if n is None:
             x, y, z = acc[i]
             L = math.sqrt(x * x + y * y + z * z) or 1.0
             N[i] = (x / L, y / L, z / L)
+
+
+def _weighted_normals_py(P, T, polys, groups, sharp_deg, file_n=None):
+    """Hitung ulang normal ala modifier Weighted Normal Blender (bobot luas face).
+    Edge tetap tajam kalau di file sudah tajam (normal corner-nya beda: sharp/flat
+    dari Blender) atau sudut antar face > sharp_deg. Vertex dipecah seperlunya.
+    polys: face asli (n-gon) berisi indeks vertex, winding sama dengan triangle hasil."""
+    ids = {}
+    pid = [ids.setdefault((round(x, 5), round(y, 5), round(z, 5)), len(ids)) for x, y, z in P]
+
+    area_n, unit_n = [], []          # vektor Newell: panjangnya = 2x luas face
+    for f in polys:
+        nx = ny = nz = 0.0
+        for i, a in enumerate(f):
+            x1, y1, z1 = P[a]
+            x2, y2, z2 = P[f[(i + 1) % len(f)]]
+            nx += (y1 - y2) * (z1 + z2)
+            ny += (z1 - z2) * (x1 + x2)
+            nz += (x1 - x2) * (y1 + y2)
+        L = math.sqrt(nx * nx + ny * ny + nz * nz)
+        area_n.append((nx, ny, nz))
+        unit_n.append((nx / L, ny / L, nz / L) if L > 1e-20 else None)
+
+    around, edges = {}, {}
+    for fi, f in enumerate(polys):
+        for i, a in enumerate(f):
+            u, v = pid[a], pid[f[(i + 1) % len(f)]]
+            around.setdefault(u, set()).add(fi)
+            if u != v:
+                na = file_n[a] if file_n else None
+                nb = file_n[f[(i + 1) % len(f)]] if file_n else None
+                if u > v:
+                    u, v, na, nb = v, u, nb, na
+                edges.setdefault((u, v), []).append((fi, na, nb))
+
+    limit = math.cos(math.radians(sharp_deg))
+    parent = {(v, fi): (v, fi) for v, fs in around.items() for fi in fs}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for (u, v), fs in edges.items():
+        for i, (a, a1, a2) in enumerate(fs):
+            for b, b1, b2 in fs[i + 1:]:
+                if any(x and y and x[0] * y[0] + x[1] * y[1] + x[2] * y[2] < 0.999
+                       for x, y in ((a1, b1), (a2, b2))):
+                    continue                  # tajam menurut file
+                na, nb = unit_n[a], unit_n[b]
+                if na and nb and na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] >= limit:
+                    for w in (u, v):
+                        parent[find((w, a))] = find((w, b))
+
+    total = {}
+    for key in parent:
+        t = total.setdefault(find(key), [0.0, 0.0, 0.0])
+        for j in range(3):
+            t[j] += area_n[key[1]][j]
+
+    P2, N2, T2, seen = [], [], [], {}
+
+    def vert(old, fi):
+        root = find((pid[old], fi))
+        key = (old, root)
+        if key not in seen:
+            x, y, z = total[root]
+            L = math.sqrt(x * x + y * y + z * z)
+            seen[key] = len(P2)
+            P2.append(P[old])
+            T2.append(T[old])
+            N2.append((x / L, y / L, z / L) if L > 1e-20 else (0.0, 1.0, 0.0))
+        return seen[key]
+
+    new_groups = {name: [] for name in groups}
+    for name, start, end in polys.ranges:
+        for fi in range(start, end):
+            f = [vert(a, fi) for a in polys[fi]]
+            for j in range(1, len(f) - 1):
+                new_groups[name].extend((f[0], f[j], f[j + 1]))
+    return P2, N2, T2, new_groups
+
+
+def _weighted_normals(P, T, polys, groups, sharp_deg, file_n=None):
+    """Versi numpy (cepat). Hasil sama dengan _weighted_normals_py."""
+    if np is None:
+        return _weighted_normals_py(P, T, polys, groups, sharp_deg, file_n)
+    nf = len(polys)
+    k = np.fromiter((len(f) for f in polys), np.int64, nf)
+    corner_v = np.fromiter((i for f in polys for i in f), np.int64, int(k.sum()))
+    nc = len(corner_v)
+    first = np.cumsum(k) - k
+    fid = np.repeat(np.arange(nf), k)
+    pos = np.arange(nc) - first[fid]
+    nxt = first[fid] + (pos + 1) % k[fid]                      # corner berikutnya dalam face
+    Pa = np.asarray(P, np.float64)
+    wid = np.unique(np.round(Pa, 5), axis=0, return_inverse=True)[1].reshape(-1)
+    a, b = Pa[corner_v], Pa[corner_v[nxt]]
+    area = np.stack([np.bincount(fid, w, nf) for w in
+                     ((a[:, 1] - b[:, 1]) * (a[:, 2] + b[:, 2]),
+                      (a[:, 2] - b[:, 2]) * (a[:, 0] + b[:, 0]),
+                      (a[:, 0] - b[:, 0]) * (a[:, 1] + b[:, 1]))], 1)
+    ln = np.linalg.norm(area, axis=1)
+    unit = area / np.where(ln > 1e-20, ln, 1.0)[:, None]
+    ok = ln > 1e-20
+    limit = math.cos(math.radians(sharp_deg))
+
+    # edge terarah per corner, kunci edge tak berarah (id vertex ter-weld)
+    wc = wid[corner_v]
+    u, v = wc, wc[nxt]
+    keep = np.nonzero(u != v)[0]
+    lo, hi = np.minimum(u[keep], v[keep]), np.maximum(u[keep], v[keep])
+    order = keep[np.lexsort((hi, lo))]
+    lo, hi = np.minimum(u[order], v[order]), np.maximum(u[order], v[order])
+    same = (lo[:-1] == lo[1:]) & (hi[:-1] == hi[1:])
+    r1, r2 = order[:-1][same], order[1:][same]                 # pasangan corner-awal edge
+    f1, f2 = fid[r1], fid[r2]
+    smooth = ok[f1] & ok[f2] & ((unit[f1] * unit[f2]).sum(1) >= limit) & (f1 != f2)
+    # corner di ujung "lo" dan "hi" untuk tiap sisi pasangan
+    def ends(r):
+        start_is_lo = u[r] <= v[r]
+        return np.where(start_is_lo, r, nxt[r]), np.where(start_is_lo, nxt[r], r)
+    lo1, hi1 = ends(r1)
+    lo2, hi2 = ends(r2)
+    if file_n:
+        FN = np.array([n if n is not None else (np.nan,) * 3 for n in file_n], np.float64)
+        def differs(c1, c2):
+            x, y = FN[corner_v[c1]], FN[corner_v[c2]]
+            return (x * y).sum(1) < 0.999                      # NaN -> False (tidak dicek)
+        smooth &= ~(differs(lo1, lo2) | differs(hi1, hi2))
+    e1 = np.concatenate([lo1[smooth], hi1[smooth]])
+    e2 = np.concatenate([lo2[smooth], hi2[smooth]])
+
+    # komponen terhubung antar corner
+    lab = np.arange(nc)
+    if len(e1):
+        try:
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            lab = connected_components(coo_matrix((np.ones(len(e1)), (e1, e2)), shape=(nc, nc)),
+                                       directed=False)[1]
+        except Exception:
+            while True:
+                m = np.minimum(lab[e1], lab[e2])
+                new = lab.copy()
+                np.minimum.at(new, e1, m)
+                np.minimum.at(new, e2, m)
+                new = new[new]
+                if np.array_equal(new, lab):
+                    break
+                lab = new
+    ncomp = int(lab.max()) + 1
+    tot = np.stack([np.bincount(lab, area[fid, j], ncomp) for j in range(3)], 1)
+    tl = np.linalg.norm(tot, axis=1)
+    Nn = np.where((tl > 1e-20)[:, None], tot / np.where(tl > 1e-20, tl, 1.0)[:, None],
+                  np.array([0.0, 1.0, 0.0]))
+    key = corner_v * ncomp + lab
+    uk, first_idx, new_idx = np.unique(key, return_index=True, return_inverse=True)
+    new_idx = new_idx.reshape(-1)
+    old = corner_v[first_idx]
+    P2 = [P[i] for i in old.tolist()]
+    T2 = [T[i] for i in old.tolist()]
+    N2 = list(map(tuple, Nn[lab[first_idx]].tolist()))
+
+    # triangulasi fan: face k corner -> k-2 segitiga
+    nt = np.maximum(k - 2, 0)
+    tf = np.repeat(np.arange(nf), nt)
+    j = np.arange(len(tf)) - (np.cumsum(nt) - nt)[tf] + 1
+    tri = np.stack([new_idx[first[tf]], new_idx[first[tf] + j], new_idx[first[tf] + j + 1]], 1)
+    tstart = np.concatenate([[0], np.cumsum(nt)])
+    new_groups = {name: [] for name in groups}
+    for name, f0, f1_ in polys.ranges:
+        new_groups[name].extend(tri[tstart[f0]:tstart[f1_]].ravel().tolist())
+    return P2, N2, T2, new_groups
+
+
+class _Polys(list):
+    """Daftar face + rentang per submesh: (nama, awal, akhir)."""
+    def __init__(self):
+        super().__init__()
+        self.ranges = []
 
 
 _I3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -2705,7 +3442,8 @@ def _scale_only(m):
     return [[col(0), 0.0, 0.0], [0.0, col(1), 0.0], [0.0, 0.0, col(2)]]
 
 
-def parse_dae(path, scale=1.0, flip_x=True, flip_v=False, node_mode="reset"):
+def parse_dae(path, scale=1.0, flip_x=True, flip_v=False, node_mode="reset",
+              weighted=False, sharp_deg=90.0):
     """Import COLLADA (.dae): semua <geometry>, triangles/polylist/polygons,
     submesh per material. unit dihormati.
 
@@ -2830,6 +3568,7 @@ def parse_dae(path, scale=1.0, flip_x=True, flip_v=False, node_mode="reset"):
     P, N, T = [], [], []
     vert_map = {}
     groups, order = {}, []
+    polys = _Polys()
 
     for geom in root.iter():
         if tag(geom) != "geometry":
@@ -2935,16 +3674,22 @@ def parse_dae(path, scale=1.0, flip_x=True, flip_v=False, node_mode="reset"):
                     groups[name] = []
                     order.append(name)
                 tris = groups[name]
+                start = len(polys)
                 for f in faces:
+                    if len(f) >= 3:
+                        polys.append([f[0]] + f[:0:-1] if rev else list(f))
                     for j in range(1, len(f) - 1):
                         a, b, c = f[0], f[j], f[j + 1]
                         if rev:
                             b, c = c, b
                         tris.extend((a, b, c))
+                polys.ranges.append((name, start, len(polys)))
 
     if not P or not any(groups[n] for n in order):
         raise ValueError("File .dae tidak punya geometry (triangles/polylist/polygons).")
-    if any(n is None for n in N):
+    if weighted:
+        P, N, T, groups = _weighted_normals(P, T, polys, groups, sharp_deg, N)
+    elif any(n is None for n in N):
         _calc_normals(P, N, groups)
     d = ObjData()
     d.positions, d.normals, d.uvs = P, N, T
@@ -2987,6 +3732,36 @@ def _bounds(pts):
     return c, e
 
 
+def calc_tangents(P, N, T, submeshes):
+    """Tangent Unity (xyz + w) per vertex dari UV; w = arah bitangent."""
+    P = np.asarray(P, np.float64).reshape(-1, 3)
+    N = np.asarray(N, np.float64).reshape(-1, 3)
+    T = np.asarray(T, np.float64).reshape(-1, 2)
+    I = np.concatenate([np.asarray(t, np.int64) for _n, t in submeshes]).reshape(-1, 3)
+    e1, e2 = P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]
+    d1, d2 = T[I[:, 1]] - T[I[:, 0]], T[I[:, 2]] - T[I[:, 0]]
+    det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]
+    ok = np.abs(det) > 1e-12                      # UV gepeng: tidak disumbangkan
+    r = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)[:, None]
+    su = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) * r   # arah U
+    sv = (e2 * d1[:, 0:1] - e1 * d2[:, 0:1]) * r   # arah V
+    tu, tv = np.zeros_like(P), np.zeros_like(P)
+    for k in range(3):
+        np.add.at(tu, I[:, k], su)
+        np.add.at(tv, I[:, k], sv)
+    tan = tu - N * (N * tu).sum(1)[:, None]        # tegak lurus normal
+    ln = np.linalg.norm(tan, axis=1)
+    bad = ln < 1e-9
+    if bad.any():                                  # tanpa UV yang berguna: pilih arah apa saja
+        nb = N[bad]
+        axis = np.where(np.abs(nb[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]])
+        tan[bad] = axis - nb * (nb * axis).sum(1)[:, None]
+        ln[bad] = np.linalg.norm(tan[bad], axis=1)
+    tan /= np.where(ln > 1e-12, ln, 1.0)[:, None]
+    w = np.where((np.cross(N, tan) * tv).sum(1) < 0, -1.0, 1.0)
+    return np.hstack([tan, w[:, None]])
+
+
 def build_mesh_tree(tree, obj: ObjData):
     vd = tree.get("m_VertexData")
     if not vd or "m_Channels" not in vd:
@@ -2994,12 +3769,19 @@ def build_mesh_tree(tree, obj: ObjData):
             "Format mesh ini (Unity lama, < 2017.3) belum didukung oleh tool ini.")
 
     nverts = len(obj.positions)
-    buf = bytearray()
-    for i in range(nverts):
-        px, py, pz = obj.positions[i]
-        nx, ny, nz = obj.normals[i]
-        u, v = obj.uvs[i]
-        buf += struct.pack("<8f", px, py, pz, nx, ny, nz, u, v)
+    if np is not None:
+        buf = bytearray(np.hstack([np.asarray(obj.positions, "<f4").reshape(-1, 3),
+                                   np.asarray(obj.normals, "<f4").reshape(-1, 3),
+                                   calc_tangents(obj.positions, obj.normals, obj.uvs,
+                                                 obj.submeshes).astype("<f4"),
+                                   np.asarray(obj.uvs, "<f4").reshape(-1, 2)]).tobytes())
+    else:
+        buf = bytearray()
+        for i in range(nverts):
+            px, py, pz = obj.positions[i]
+            nx, ny, nz = obj.normals[i]
+            u, v = obj.uvs[i]
+            buf += struct.pack("<8f", px, py, pz, nx, ny, nz, u, v)
 
     channels = vd["m_Channels"]
     for ch in channels:
@@ -3009,7 +3791,11 @@ def build_mesh_tree(tree, obj: ObjData):
         ch["dimension"] = 0
     channels[0].update(offset=0, dimension=3)
     channels[1].update(offset=12, dimension=3)
-    channels[4].update(offset=24, dimension=2)
+    if np is not None:
+        channels[2].update(offset=24, dimension=4)
+        channels[4].update(offset=40, dimension=2)
+    else:
+        channels[4].update(offset=24, dimension=2)
 
     vd["m_VertexCount"] = nverts
     vd["m_DataSize"] = _like(vd.get("m_DataSize", b""), bytes(buf))
@@ -3080,7 +3866,154 @@ def build_mesh_tree(tree, obj: ObjData):
 
 
 def load_env(path):
-    return UnityPy.load(path)
+    """Seluruh file dibaca ke memori. UnityPy.load(path) membaca isi objek langsung dari disk,
+    padahal Save menimpa file yang sama -> offset lama jadi salah dan objek lain ikut rusak."""
+    if not os.path.isfile(path):
+        return UnityPy.load(path)
+    with open(path, "rb") as f:
+        data = f.read()
+    env = UnityPy.Environment()
+    env.path = os.path.dirname(os.path.abspath(path))
+    env.file = env.load_file(io.BytesIO(data), name=path)
+    return env
+
+
+# ================================ HAPUS ASSET ==================================
+def _remap_ptrs(v, table):
+    """Ganti PPtr (FileID, PathID) sesuai `table`; (0, 0) = referensi kosong.
+    -> (nilai baru, ada_perubahan)."""
+    if isinstance(v, dict):
+        if len(v) == 2 and "m_FileID" in v and "m_PathID" in v:
+            new = table.get((v["m_FileID"], v["m_PathID"]))
+            if new is None:
+                return v, False
+            return {"m_FileID": new[0], "m_PathID": new[1]}, True
+        res = {k: _remap_ptrs(x, table) for k, x in v.items()}
+        if any(c for _, c in res.values()):
+            return {k: x for k, (x, _) in res.items()}, True
+        return v, False
+    if isinstance(v, (list, tuple)):
+        res = [_remap_ptrs(x, table) for x in v]
+        if any(c for _, c in res):
+            return type(v)(x for x, _ in res), True
+    return v, False
+
+
+def _drop_entries(type_name, tree, dead):
+    """Buang entri daftar yang menunjuk objek terhapus (daripada menyisakan PPtr kosong).
+    `dead` = set (FileID, PathID). -> True kalau tree berubah."""
+    def gone(p):
+        return isinstance(p, dict) and (p.get("m_FileID"), p.get("m_PathID")) in dead
+
+    changed = False
+    for tn, key in (("PreloadData", "m_Assets"), ("Transform", "m_Children"),
+                    ("RectTransform", "m_Children"), ("GameObject", "m_Component")):
+        if type_name != tn or not tree.get(key):
+            continue
+        keep = []
+        for e in tree[key]:
+            p = e
+            if key == "m_Component":
+                p = e.get("component") if isinstance(e, dict) else e[1]
+            if not gone(p):
+                keep.append(e)
+        if len(keep) != len(tree[key]):
+            tree[key], changed = keep, True
+    if type_name == "AssetBundle":
+        table = tree.get("m_PreloadTable") or []
+        keep_before = [0]                       # jumlah entri selamat sebelum indeks i
+        for p in table:
+            keep_before.append(keep_before[-1] + (0 if gone(p) else 1))
+        cont = tree.get("m_Container") or []
+        infos = [e[1] if isinstance(e, (list, tuple)) else e.get("second") for e in cont]
+        if isinstance(tree.get("m_MainAsset"), dict):
+            infos.append(tree["m_MainAsset"])
+        if keep_before[-1] != len(table):
+            for info in infos:
+                if isinstance(info, dict) and "preloadIndex" in info:
+                    a = min(info["preloadIndex"], len(table))
+                    b = min(a + info.get("preloadSize", 0), len(table))
+                    info["preloadIndex"] = keep_before[a]
+                    info["preloadSize"] = keep_before[b] - keep_before[a]
+            tree["m_PreloadTable"] = [p for p in table if not gone(p)]
+            changed = True
+        kept = [e for e in cont
+                if not gone((e[1] if isinstance(e, (list, tuple)) else e["second"]).get("asset"))]
+        if len(kept) != len(cont):
+            tree["m_Container"], changed = kept, True
+    return changed
+
+
+def delete_assets(target, sfiles, del_ids, renumber):
+    """Hapus objek `del_ids` dari SerializedFile `target`, lalu perbarui semua PPtr di
+    `target` dan di file terbuka lain (`sfiles`) yang merujuk ke `target`.
+    Semua dihitung dulu baru diterapkan, jadi kalau gagal tidak ada yang berubah.
+    -> (mapping {pid_lama: pid_baru, 0 = dihapus}, list SerializedFile yang berubah)."""
+    del_ids = set(del_ids)
+    rest = sorted(pid for pid in target.objects if pid not in del_ids)
+    mapping = {pid: 0 for pid in del_ids}
+    if renumber:
+        mapping.update({old: new for new, old in enumerate(rest, 1) if old != new})
+
+    def base(x):
+        return str(x or "").replace("\\", "/").lower().rsplit("/", 1)[-1]
+
+    pending, failed, touched = [], [], [target]
+    name = base(target.name)
+    for sf in [target] + [f for f in sfiles if f is not target]:
+        fids = [0] if sf is target else []
+        fids += [i for i, e in enumerate(sf.externals, 1)
+                 if sf is not target and base(e.path) == name]
+        if not fids:
+            continue
+        table, dead = {}, set()
+        for fid in fids:
+            for old, new in mapping.items():
+                table[(fid, old)] = (fid, new) if new else (0, 0)
+                if not new:
+                    dead.add((fid, old))
+        for pid, o in list(sf.objects.items()):
+            if sf is target and pid in del_ids:
+                continue
+            try:
+                tree = copy.deepcopy(read_tree(o))
+                dropped = _drop_entries(o.type.name, tree, dead)
+                tree, moved = _remap_ptrs(tree, table)
+            except Exception as e:
+                failed.append("%s #%d (%s)" % (o.type.name, pid, e))
+                continue
+            if dropped or moved:
+                pending.append((sf, o, tree))
+    if failed:
+        raise RuntimeError("Ada objek yang tidak bisa dibaca, jadi referensinya tidak bisa "
+                           "diperbarui dengan aman:\n" + "\n".join(failed[:8]))
+
+    backup = [(o, o.data) for _, o, _ in pending]
+    try:
+        for sf, o, tree in pending:
+            o.save_typetree(tree)
+            if sf not in touched:
+                touched.append(sf)
+    except Exception:
+        for o, data in backup:
+            o.data = data
+        raise
+
+    objs = {}
+    for pid, o in sorted(target.objects.items()):
+        if pid in del_ids:
+            continue
+        o.path_id = mapping.get(pid, pid)
+        objs[o.path_id] = o
+    target.objects.clear()
+    target.objects.update(objs)
+    for st in getattr(target, "script_types", None) or []:
+        if st.local_serialized_file_index == 0:
+            st.local_identifier_in_file = mapping.get(st.local_identifier_in_file,
+                                                      st.local_identifier_in_file)
+    for sf in touched:
+        sf.mark_changed()
+    return mapping, touched
 
 
 # ================================ PLUGIN SYSTEM ================================
@@ -3100,6 +4033,37 @@ def read_tree(o):
     if o.data is None:
         return o.read_typetree()
     return parse_tree_bytes(o, bytes(o.data))
+
+
+def read_obj(o):
+    """Seperti o.read() (objek berbungkus: Mesh/Texture2D/...) tapi memakai data TERBARU.
+    o.read() selalu membaca byte asli file, jadi setelah import hasilnya masih yang lama."""
+    if o.data is None:
+        return o.read()
+    from UnityPy.helpers import TypeTreeHelper
+    from UnityPy.streams import EndianBinaryReader
+    node = o._get_typetree_node(None)
+    data = bytes(o.data)
+    r = EndianBinaryReader(data, endian=o.reader.endian)
+    ret = TypeTreeHelper.read_typetree(node, r, as_dict=False, assetsfile=o.assets_file,
+                                       byte_size=len(data), check_read=True)
+    ret.set_object_reader(o)
+    return ret
+
+
+def _obj_name(o):
+    """Nama objek. peek_name() membaca byte ASLI dari file, jadi objek yang sudah diedit
+    (o.data terisi) harus dibaca dari data terbarunya."""
+    if o is None:
+        return ""
+    try:
+        if o.data is not None:
+            t = read_tree(o)
+            return (t.get("m_Name", "") or "") if isinstance(t, dict) else ""
+        pk = getattr(o, "peek_name", None)
+        return (pk() or "") if pk else ""
+    except Exception:
+        return ""
 
 
 def raw_bytes(o):
@@ -3129,6 +4093,7 @@ class Plugin:
     import_exts = ()
     import_filetypes = []
     export_filetypes = []
+    can_export = True
 
     def export_asset(self, app, obj, path):
         raise NotImplementedError
@@ -3169,30 +4134,17 @@ def tex_format_choices():
     return [ASLI] + first + rest
 
 
-class MeshPlugin(Plugin):
-    name = "Model 3D (.obj/.dae)"
+class _MeshImportBase(Plugin):
+    """Logika bersama import mesh (tulis ke Mesh Unity). Subclass cuma menentukan parser."""
     type_name = "Mesh"
-    description = "Import OBJ & COLLADA (.dae), export OBJ"
-    default_ext = ".obj"
-    import_exts = (".obj", ".dae")
-    import_filetypes = [("Model 3D", "*.obj *.dae"), ("Wavefront OBJ", "*.obj"),
-                        ("COLLADA", "*.dae")]
-    export_filetypes = [("Wavefront OBJ", "*.obj")]
+    can_export = False
 
-    def export_asset(self, app, obj, path):
-        m = obj.read()
-        text = m.export("obj")
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", "replace")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
+    def parse(self, app, path):
+        raise NotImplementedError
 
     def import_asset(self, app, o, path, interactive=True, confirm_target=False):
-        if os.path.splitext(path)[1].lower() == ".dae":
-            d = parse_dae(path, app.get_scale(), app.flip_x.get(), app.flip_v.get(),
-                          DAE_MODES.get(app.dae_mode.get(), "reset"))
-        else:
-            d = parse_obj(path, app.get_scale(), app.flip_x.get(), app.flip_v.get())
+        d = self.parse(app, path)
+        ext = os.path.splitext(path)[1].lower()
         tree = read_tree(o)
         if interactive:
             warn = []
@@ -3200,9 +4152,9 @@ class MeshPlugin(Plugin):
                 warn.append("Mesh asli adalah skinned (punya bone). Hasilnya jadi statis dan "
                             "bisa rusak/hilang di game.")
             if len(d.submeshes) != len(tree.get("m_SubMeshes", [])):
-                warn.append("Jumlah submesh .obj (%d) beda dengan mesh asli (%d). Slot "
+                warn.append("Jumlah submesh %s (%d) beda dengan mesh asli (%d). Slot "
                             "material bisa tidak cocok."
-                            % (len(d.submeshes), len(tree.get("m_SubMeshes", []))))
+                            % (ext, len(d.submeshes), len(tree.get("m_SubMeshes", []))))
             if confirm_target:
                 warn.insert(0, "Import '%s' ke mesh '%s' (#%d)?"
                             % (os.path.basename(path), tree.get("m_Name", ""), o.path_id))
@@ -3215,6 +4167,75 @@ class MeshPlugin(Plugin):
         o.save_typetree(tree)
         return new_name, "mesh %d diganti dengan %s (%d vertex, %d submesh)" % (
             o.path_id, os.path.basename(path), len(d.positions), len(d.submeshes))
+
+
+class ObjMeshPlugin(_MeshImportBase):
+    name = "Model OBJ (.obj)"
+    description = "Import / export Wavefront OBJ"
+    default_ext = ".obj"
+    import_exts = (".obj",)
+    import_filetypes = [("Wavefront OBJ", "*.obj")]
+    export_filetypes = [("Wavefront OBJ", "*.obj")]
+    can_export = True
+
+    def export_asset(self, app, obj, path):
+        m = read_obj(obj)
+        text = m.export("obj")
+        if isinstance(text, bytes):
+            text = text.decode("utf-8", "replace")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def parse(self, app, path):
+        return parse_obj(path, app.get_scale(), app.flip_x.get(), app.flip_v.get())
+
+
+class DaeMeshPlugin(_MeshImportBase):
+    name = "Model COLLADA (.dae)"
+    description = "Import COLLADA (.dae)"
+    default_ext = ".dae"
+    import_exts = (".dae",)
+    import_filetypes = [("COLLADA", "*.dae")]
+    export_filetypes = []
+    can_export = False
+
+    def export_asset(self, app, obj, path):
+        raise RuntimeError("Export ke .dae belum didukung. Pakai plugin Model OBJ untuk export.")
+
+    def parse(self, app, path):
+        return parse_dae(path, app.get_dae_scale(), app.dae_flip_x.get(), app.dae_flip_v.get(),
+                         DAE_MODES.get(app.dae_mode.get(), "reset"),
+                         app.dae_weighted.get(), app.get_dae_sharp())
+
+
+ASTC_Q = {"Cepat": 10, "Sedang (disarankan)": 60, "Bagus": 90, "Maksimal (sangat lambat)": 100}
+ASTC_DEFAULT = "Sedang (disarankan)"
+
+
+def set_astc_quality(q):
+    """UnityPy mengunci kualitas encoder ASTC di 100 (bisa puluhan detik per texture).
+    Ganti pembuat context-nya supaya memakai kualitas pilihan kita."""
+    try:
+        import astc_encoder
+        import UnityPy.export.Texture2DConverter as C
+    except Exception:
+        return
+    if not hasattr(C, "_astc_orig"):
+        C._astc_orig = C._get_astc_context
+    cache = {}
+
+    def ctx(ident, block_size, hdr=False):
+        key = (ident, tuple(block_size), hdr, q)
+        if key in cache:
+            return cache[key]
+        if hdr:
+            return C._astc_orig(ident, block_size, hdr)
+        cfg = astc_encoder.ASTCConfig(astc_encoder.ASTCProfile.LDR, *block_size, block_z=1,
+                                      quality=q,
+                                      flags=astc_encoder.ASTCConfigFlags.USE_DECODE_UNORM8)
+        cache[key] = astc_encoder.ASTCContext(cfg)
+        return cache[key]
+    C._get_astc_context = ctx
 
 
 class Texture2DPlugin(Plugin):
@@ -3245,7 +4266,7 @@ class Texture2DPlugin(Plugin):
         tex.save()
 
     def export_asset(self, app, obj, path):
-        tex = obj.read()
+        tex = read_obj(obj)
         fmt_name = tex_format_name(getattr(tex, "m_TextureFormat", None))
         try:
             img = tex.image
@@ -3274,9 +4295,14 @@ class Texture2DPlugin(Plugin):
         img.load()
         img = img.convert("RGBA")
         from UnityPy.enums import TextureFormat
-        choice = app.tex_format.get() if hasattr(app, "tex_format") else ASLI
-        keep_mips = app.tex_mips.get() if hasattr(app, "tex_mips") else True
-        tex = obj.read()
+        # Di thread kerja variabel Tk tidak boleh dibaca: pakai salinan dari run_busy.
+        o = getattr(app, "_opts", None) or {
+            "fmt": app.tex_format.get() if hasattr(app, "tex_format") else ASLI,
+            "mips": app.tex_mips.get() if hasattr(app, "tex_mips") else True,
+            "astc": app.astc_q.get() if hasattr(app, "astc_q") else ASTC_DEFAULT}
+        choice, keep_mips = o["fmt"], o["mips"]
+        set_astc_quality(ASTC_Q.get(o["astc"], 60))
+        tex = read_obj(obj)
         mips = getattr(tex, "m_MipCount", 1) if keep_mips else 1
         old_fmt = tex_format_name(getattr(tex, "m_TextureFormat", None))
         note = ""
@@ -3297,7 +4323,7 @@ class Texture2DPlugin(Plugin):
                 used = old_fmt
             except Exception as first_err:
                 try:
-                    tex = obj.read()
+                    tex = read_obj(obj)
                     self._apply(tex, img, TextureFormat.RGBA32, mips)
                     used = "RGBA32"
                     note = " (format asli %s gagal di-encode: %s)" % (old_fmt, first_err)
@@ -3318,7 +4344,7 @@ def plugins_dir():
 
 def load_plugins():
     """Plugin bawaan + semua plugins/*.py (yang punya daftar PLUGINS)."""
-    plugins = [Texture2DPlugin(), MeshPlugin()]
+    plugins = [Texture2DPlugin(), ObjMeshPlugin(), DaeMeshPlugin()]
     errors = []
     d = plugins_dir()
     if os.path.isdir(d):
@@ -3447,14 +4473,1067 @@ class PathDialog(tk.Toplevel):
         self.destroy()
 
 
+# ====================== PANEL MATERIAL & TEXTURE (per submesh) ======================
+def texenv_items(tree):
+    """[(nama_properti, dict_slot)] semua slot texture material, termasuk yang kosong."""
+    try:
+        envs = tree["m_SavedProperties"]["m_TexEnvs"]
+    except (KeyError, TypeError):
+        return []
+    if isinstance(envs, dict):
+        pairs = list(envs.items())
+    else:
+        pairs = []
+        for e in envs or []:
+            if isinstance(e, dict):
+                pairs.append((e.get("first"), e.get("second")))
+            elif isinstance(e, (list, tuple)) and len(e) == 2:
+                pairs.append((e[0], e[1]))
+    return [(str(n), v) for n, v in pairs
+            if isinstance(v, dict) and isinstance(v.get("m_Texture"), dict)]
+
+
+def main_prop(tree):
+    items = texenv_items(tree)
+    names = [n for n, _ in items]
+    for want in MAIN_SLOTS:
+        if want in names:
+            return want
+    s = pick_slot(tex_slots(tree))
+    if s:
+        return s[0]
+    return names[0] if names else None
+
+
+class SlotEditor:
+    """Operasi material/texture pada satu renderer. Tanpa widget; semua bisa di-undo."""
+
+    def __init__(self, app, st, go_pid):
+        self.app, self.st, self.go = app, st, go_pid
+        self.rend = self.mesh = None
+        objs = st["all_objs"]
+        go = read_tree(objs[go_pid])
+        mesh_ptr = None
+        for item in go.get("m_Component") or []:
+            ptr = item.get("component", item.get("second")) if isinstance(item, dict) else None
+            if not app._is_ptr(ptr) or ptr["m_FileID"] != 0 or ptr["m_PathID"] not in objs:
+                continue
+            o = objs[ptr["m_PathID"]]
+            if o.type.name in REND_TYPES:
+                self.rend = o
+            if o.type.name in MESH_TYPES:
+                mesh_ptr = (o, read_tree(o).get("m_Mesh"))
+        if mesh_ptr and mesh_ptr[1]:
+            self.mesh = self.resolve(st, mesh_ptr[1], mesh_ptr[0])
+
+    # ------------------------------------------------------------ baca
+    def resolve(self, st, ptr, src):
+        """PPtr milik objek `src` (di doc `st`) -> (st, obj) atau None."""
+        pid, fid = ptr.get("m_PathID", 0), ptr.get("m_FileID", 0)
+        if not pid:
+            return None
+        if fid:
+            exts = list(getattr(src.assets_file, "externals", None) or [])
+            if not 1 <= fid <= len(exts):
+                return None
+            di = self.app._resolve_ext(str(exts[fid - 1].path))
+            if di is None:
+                return None
+            st = self.app.docs[di]
+        o = st["all_objs"].get(pid)
+        return (st, o) if o is not None else None
+
+    def materials(self):
+        return list(read_tree(self.rend).get("m_Materials") or []) if self.rend else []
+
+    def submeshes(self):
+        """Jumlah segitiga per submesh (kosong kalau mesh tidak terbaca)."""
+        if not self.mesh:
+            return []
+        try:
+            subs = read_tree(self.mesh[1]).get("m_SubMeshes") or []
+        except Exception:
+            return []
+        return [int(s.get("indexCount", 0)) // 3 for s in subs]
+
+    def static_batched(self):
+        info = read_tree(self.rend).get("m_StaticBatchInfo") if self.rend else None
+        return bool(info and info.get("subMeshCount", 0))
+
+    def slot_count(self):
+        return max(len(self.submeshes()), len(self.materials()))
+
+    def material(self, i):
+        mats = self.materials()
+        return self.resolve(self.st, mats[i], self.rend) if i < len(mats) else None
+
+    def texture(self, i, prop):
+        mat = self.material(i)
+        if not mat:
+            return None
+        for n, v in texenv_items(read_tree(mat[1])):
+            if n == prop:
+                return self.resolve(mat[0], v["m_Texture"], mat[1])
+        return None
+
+    def _all_of_type(self, types):
+        for st in self.app.docs:
+            for o in list(st["all_objs"].values()):
+                if o.type.name in types:
+                    try:
+                        yield st, o, read_tree(o)
+                    except Exception:
+                        continue
+
+    def _usage(self):
+        """Hitung pemakai material (per slot renderer) dan texture (per properti material)
+        di SEMUA file terbuka. Sekali jalan, di-cache sampai ada perubahan."""
+        app = self.app
+        key = tuple(id(d) for d in app.docs)
+        c = getattr(app, "_usage_cache", None)
+        if c and c[0] == key:
+            return c[1], c[2]
+        mats, texs = {}, {}
+        for st, o, t in self._all_of_type(REND_TYPES):
+            for ptr in t.get("m_Materials") or []:
+                r = self.resolve(st, ptr, o) if app._is_ptr(ptr) else None
+                if r:
+                    mats[id(r[1])] = mats.get(id(r[1]), 0) + 1
+        for st, o, t in self._all_of_type(("Material",)):
+            for _n, v in texenv_items(t):
+                r = self.resolve(st, v["m_Texture"], o)
+                if r:
+                    texs[id(r[1])] = texs.get(id(r[1]), 0) + 1
+        app._usage_cache = (key, mats, texs)
+        return mats, texs
+
+    def material_shared(self, i):
+        """Material slot ini dipakai juga oleh renderer / slot lain?"""
+        mat = self.material(i)
+        return bool(mat) and self._usage()[0].get(id(mat[1]), 0) > 1
+
+    def texture_shared(self, i, prop):
+        """Texture di slot ini dipakai juga oleh material / properti lain?"""
+        tex = self.texture(i, prop)
+        return bool(tex) and self._usage()[1].get(id(tex[1]), 0) > 1
+
+    # ------------------------------------------------------------ transaksi
+    def begin(self):
+        self.before, self.created, self.added_ext = {}, [], []
+        self.app._usage_cache = None
+
+    def _mark(self, st):
+        if st is self.app.docs[self.app.cur_doc]:
+            self.app.dirty = True
+        st["dirty"] = True
+
+    def _forget(self, st, pid):
+        for k in ("names", "tt_cache", "tt_err"):
+            st[k].pop(pid, None)
+
+    def _touch(self, st, o):
+        if id(o) not in self.before and not any(o is c[1] for c in self.created):
+            self.before[id(o)] = (st, o, o.data)
+
+    def _write(self, st, o, tree):
+        self._touch(st, o)
+        o.save_typetree(tree)
+        o.assets_file.mark_changed()
+        self._forget(st, o.path_id)
+        self._mark(st)
+
+    def _clone(self, st, src):
+        new, _tree = self.app._clone_object(src, st=st)
+        self.created.append((st, new, src.path_id))
+        self._mark(st)
+        return new
+
+    def commit(self, label):
+        """-> catatan undo."""
+        changed = [(st, o, old, o.data) for st, o, old in self.before.values()]
+        return dict(label=label, changed=changed,
+                    created=[(st, o) for st, o, _ in self.created],
+                    exts=list(self.added_ext))
+
+    def rollback(self):
+        self.revert(self.commit("batal"))
+
+    def revert(self, rec):
+        for st, o, old, new in rec["changed"]:
+            if o.data is not new:
+                raise RuntimeError("Objek #%d sudah diedit lagi sesudah operasi ini, "
+                                   "jadi tidak bisa di-undo otomatis." % o.path_id)
+        for st, o, old, _new in rec["changed"]:
+            o.data = old
+            o.assets_file.mark_changed()
+            self._forget(st, o.path_id)
+            self._mark(st)
+        for st, sf, ext in reversed(rec.get("exts") or []):
+            if sf.externals and sf.externals[-1] is ext:   # hanya kalau masih paling ujung
+                sf.externals.pop()
+                sf.mark_changed()
+                self._mark(st)
+        for st, o in rec["created"]:
+            o.assets_file.objects.pop(o.path_id, None)
+            st["all_objs"].pop(o.path_id, None)
+            st["by_type"].get(o.type.name, set()).discard(o.path_id)
+            self._forget(st, o.path_id)
+            o.assets_file.mark_changed()
+            self._mark(st)
+
+    # ------------------------------------------------------------ tulis
+    def _set_slot(self, i, ptr):
+        tree = copy.deepcopy(read_tree(self.rend))
+        mats = list(tree.get("m_Materials") or [])
+        while len(mats) <= i:
+            mats.append({"m_FileID": 0, "m_PathID": 0})
+        mats[i] = dict(ptr)
+        tree["m_Materials"] = mats
+        self._write(self.st, self.rend, tree)
+
+    def assign(self, i, pid, mst=None):
+        """Pasang material yang sudah ada (boleh dari file lain yang terbuka) ke slot i.
+        FileID diisi otomatis; dependency ditambahkan kalau belum ada."""
+        mst = mst or self.st
+        mat = mst["all_objs"][pid]
+        rsf = self.rend.assets_file
+        fid = 0 if mat.assets_file is rsf else self._file_id(mst, mat.assets_file)
+        self._set_slot(i, {"m_FileID": fid, "m_PathID": pid})
+        refs = [(fid, pid)]
+        for _n, v in texenv_items(read_tree(mat)):
+            p = v["m_Texture"]
+            if p.get("m_PathID") and not p.get("m_FileID"):
+                refs.append((fid, p["m_PathID"]))
+        self._preload(self.st, rsf, refs, {self.rend.path_id})
+
+    def _file_id(self, mst, msf):
+        """FileID `msf` dilihat dari file renderer; tambah dependency kalau perlu."""
+        rsf = self.rend.assets_file
+        cab = str(getattr(msf, "name", "") or "")
+        is_bundle = mst["env"] is not None and "Bundle" in type(mst["env"].file).__name__
+        names = {cab.lower()}
+        if not is_bundle and mst["path"]:
+            names.add(os.path.basename(mst["path"]).lower())
+        names.discard("")
+        for fid, ext in enumerate(rsf.externals, 1):
+            if str(ext.path).replace("\\", "/").rsplit("/", 1)[-1].lower() in names:
+                return fid
+        if is_bundle:
+            path = "archive:/%s/%s" % (cab, cab)
+        else:
+            path = os.path.basename(mst["path"] or cab)
+        self.app._add_external(rsf, path)
+        rsf.mark_changed()
+        self.added_ext.append((self.st, rsf, rsf.externals[-1]))
+        self._mark(self.st)
+        if is_bundle:                     # AssetBundle juga mencatat bundle yang dibutuhkan
+            ab = next((o for o in rsf.objects.values() if o.type.name == "AssetBundle"), None)
+            other = next((o for o in msf.objects.values() if o.type.name == "AssetBundle"), None)
+            if ab is not None:
+                tree = copy.deepcopy(read_tree(ab))
+                deps = tree.get("m_Dependencies")
+                if deps is not None:
+                    o_tree = read_tree(other) if other is not None else {}
+                    name = o_tree.get("m_AssetBundleName") or cab.lower()
+                    if name not in deps:
+                        deps.append(name)
+                        self._write(self.st, ab, tree)
+        return len(rsf.externals)
+
+    def set_file_id(self, i, fid):
+        """Ubah m_FileID material slot i saja (PathID tetap)."""
+        ptr = dict(self.materials()[i], m_FileID=fid)
+        self._set_slot(i, ptr)
+        if self.resolve(self.st, ptr, self.rend):
+            self._preload(self.st, self.rend.assets_file, [(fid, ptr["m_PathID"])],
+                          {self.rend.path_id})
+
+    def new_material(self, i, template=None):
+        """Klon material (milik slot i, atau `template` = indeks slot lain) khusus slot i."""
+        src_i = i if template is None else template
+        mat = self.material(src_i)
+        if not mat:
+            raise RuntimeError("Tidak ada material contoh untuk diklon. Pakai 'Ganti material...' dulu.")
+        new = self._clone(mat[0], mat[1])
+        ptr = dict(self.materials()[src_i], m_PathID=new.path_id)
+        self._set_slot(i, ptr)
+
+    def own_texture(self, i, prop):
+        """Beri material slot i salinan texture sendiri pada properti `prop`."""
+        mst, mat = self.material(i)
+        tree = copy.deepcopy(read_tree(mat))
+        slot = dict(texenv_items(tree)).get(prop)
+        if slot is None:
+            raise RuntimeError("Material tidak punya properti texture %s." % prop)
+        ptr = slot["m_Texture"]
+        tex = self.resolve(mst, ptr, mat)
+        if ptr.get("m_PathID") and not tex:
+            raise RuntimeError("Texture asli ada di file yang belum terbuka. "
+                               "Buka dependency-nya dulu.")
+        fid = ptr.get("m_FileID", 0)
+        if not tex:                       # slot kosong: pinjam texture lain sebagai cetakan
+            fid = 0
+            for _n, v in texenv_items(tree):
+                r = self.resolve(mst, v["m_Texture"], mat)
+                if r:
+                    tex, fid = r, v["m_Texture"].get("m_FileID", 0)
+                    break
+        if not tex:
+            tex = next(((mst, o) for o in mst["all_objs"].values()
+                        if o.type.name == "Texture2D" and o.assets_file is mat.assets_file), None)
+        if not tex:
+            raise RuntimeError("Tidak ada Texture2D yang bisa dijadikan cetakan di file ini.")
+        new = self._clone(tex[0], tex[1])
+        slot["m_Texture"] = {"m_FileID": fid, "m_PathID": new.path_id}
+        self._write(mst, mat, tree)
+
+    def import_image(self, i, prop, path):
+        st, tex = self.texture(i, prop)
+        self._touch(st, tex)
+        plugin = self.app.plugins_for("Texture2D")[0]
+        _name, msg = plugin.import_asset(self.app, tex, path, False, False)
+        tex.assets_file.mark_changed()
+        self._forget(st, tex.path_id)
+        self._mark(st)
+        return msg
+
+    # ------------------------------------------------------------ AssetBundle
+    def register_created(self):
+        """Daftarkan objek hasil klon ke m_PreloadTable (hanya berpengaruh di AssetBundle)."""
+        for st, new, src_pid in list(self.created):
+            sf = new.assets_file
+            anchors = {src_pid}
+            if sf is self.rend.assets_file:
+                anchors.add(self.rend.path_id)
+            self._preload(st, sf, [(0, new.path_id)], anchors)
+            rsf = self.rend.assets_file
+            if sf is not rsf:                    # dipakai renderer dari file lain
+                for fid, ext in enumerate(getattr(rsf, "externals", []) or [], 1):
+                    di = self.app._resolve_ext(str(ext.path))
+                    if di is not None and self.app.docs[di] is st:
+                        self._preload(self.st, rsf, [(fid, new.path_id)], {self.rend.path_id})
+
+    def _preload(self, st, sf, refs, anchors):
+        ab = next((o for o in sf.objects.values() if o.type.name == "AssetBundle"), None)
+        if ab is None:
+            return
+        tree = copy.deepcopy(read_tree(ab))
+        table = tree.get("m_PreloadTable")
+        if table is None:
+            return
+        cont = tree.get("m_Container") or []
+        infos = [e[1] if isinstance(e, (list, tuple)) else e.get("second") for e in
+                 (cont.items() if isinstance(cont, dict) else cont)]
+        if isinstance(tree.get("m_MainAsset"), dict):
+            infos.append(tree["m_MainAsset"])
+        moved, changed = {}, False
+        for info in infos:
+            if not isinstance(info, dict):
+                continue
+            a, n = info.get("preloadIndex", 0), info.get("preloadSize", 0)
+            part = table[a:a + n]
+            if not any(p["m_FileID"] == 0 and p["m_PathID"] in anchors for p in part):
+                continue
+            if (a, n) not in moved:
+                have = {(p["m_FileID"], p["m_PathID"]) for p in part}
+                add = [{"m_FileID": f, "m_PathID": p} for f, p in refs if (f, p) not in have]
+                if not add:
+                    moved[(a, n)] = (a, n)
+                else:                     # potongan baru di ujung: indeks lain tidak bergeser
+                    moved[(a, n)] = (len(table), n + len(add))
+                    table.extend([dict(p) for p in part] + add)
+                    changed = True
+            info["preloadIndex"], info["preloadSize"] = moved[(a, n)]
+        if changed:
+            self._write(st, ab, tree)
+
+
+class MaterialPanel(tk.Toplevel):
+    THUMB = 56
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app, self.ed, self.undo_stack = app, None, []
+        self._photos, self._props, self._pend = [], {}, None
+        self._thumbs, self._tq, self._tq_run = {}, [], False
+        self.title("Material & Texture")
+        self.geometry("880x420")
+        self.transient(app)
+        self.head = ttk.Label(self, padding=(8, 8, 8, 2))
+        self.head.pack(fill="x")
+        self.warn = ttk.Label(self, padding=(8, 0), foreground="#b35900", wraplength=730)
+        self.warn.pack(fill="x")
+        box = ttk.Frame(self)
+        box.pack(fill="both", expand=True, padx=8, pady=4)
+        self.cv = tk.Canvas(box, highlightthickness=0)
+        sb = ttk.Scrollbar(box, orient="vertical", command=self.cv.yview)
+        self.cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.cv.pack(side="left", fill="both", expand=True)
+        self.rows = ttk.Frame(self.cv)
+        win = self.cv.create_window(0, 0, window=self.rows, anchor="nw")
+        self.rows.bind("<Configure>",
+                       lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
+        self.cv.bind("<Configure>", lambda e: self.cv.itemconfigure(win, width=e.width))
+        for seq, d in (("<MouseWheel>", None), ("<Button-4>", -1), ("<Button-5>", 1)):
+            self.bind(seq, lambda e, d=d: self.cv.yview_scroll(
+                d if d is not None else (-1 if e.delta > 0 else 1), "units"))
+        bar = ttk.Frame(self, padding=8)
+        bar.pack(fill="x")
+        self.btn_undo = ttk.Button(bar, text="Undo", command=self.undo)
+        self.btn_undo.pack(side="left")
+        ttk.Button(bar, text="Muat ulang", command=self.reload).pack(side="left", padx=6)
+        ttk.Button(bar, text="Tutup", command=self.destroy).pack(side="right")
+        self.bind("<Control-z>", lambda e: self.undo())
+
+    def show(self, go_pid):
+        st = self.app.docs[self.app.cur_doc]
+        self.go, self.st = go_pid, st
+        self.reload()
+        self.deiconify()
+        self.lift()
+
+    def schedule_reload(self):
+        if self._pend is None:
+            self._pend = self.after_idle(self.reload)
+
+    def reload(self):
+        self._pend = None
+        for w in self.rows.winfo_children():
+            w.destroy()
+        self._photos, self._tq = [], []
+        self.btn_undo.state(["!disabled"] if self.undo_stack else ["disabled"])
+        if not any(d is self.st for d in self.app.docs) or self.go not in self.st["all_objs"]:
+            self.destroy()
+            return
+        try:
+            ed = self.ed = SlotEditor(self.app, self.st, self.go)
+            name = read_tree(self.st["all_objs"][self.go]).get("m_Name", "")
+        except Exception as e:
+            self.head.config(text="Gagal membaca objek: %s" % e)
+            return
+        if ed.rend is None:
+            self.head.config(text="%s tidak punya MeshRenderer / SkinnedMeshRenderer." % name)
+            self.warn.config(text="")
+            return
+        tris = ed.submeshes()
+        self.head.config(text="%s   |   %s #%d   |   %d submesh, %d slot material" % (
+            name, ed.rend.type.name, ed.rend.path_id, len(tris), len(ed.materials())))
+        self.warn.config(text="Renderer ini static batched: urutan submesh di mesh gabungan "
+                              "bisa tidak sama dengan nomor slot." if ed.static_batched() else "")
+        for i in range(ed.slot_count()):
+            try:
+                self._row(i, tris)
+            except Exception as e:
+                ttk.Label(self.rows, text="Slot %d gagal dibaca: %s" % (i, e)).pack(anchor="w")
+
+    def _row(self, i, tris):
+        ed = self.ed
+        label = ("Submesh %d  (%d tris)" % (i, tris[i])) if i < len(tris) else "Slot ekstra %d" % i
+        fr = ttk.LabelFrame(self.rows, text=label, padding=6)
+        fr.pack(fill="x", pady=3)
+        fr.columnconfigure(1, weight=1)
+        thumb = tk.Label(fr, text="-", bg="#2b2b2b", fg="#bbbbbb")
+        box = tk.Frame(fr, width=self.THUMB, height=self.THUMB)
+        box.grid(row=0, column=0, rowspan=2, padx=(0, 8))
+        box.pack_propagate(False)
+        thumb.pack(in_=box, fill="both", expand=True)
+        thumb.lift()
+        mat = ed.material(i)
+        ptr = ed.materials()[i] if i < len(ed.materials()) else {}
+        if not mat:
+            msg = "(kosong)" if not ptr.get("m_PathID") else \
+                "(material #%d ada di file yang belum terbuka)" % ptr["m_PathID"]
+            ttk.Label(fr, text=msg).grid(row=0, column=1, sticky="w")
+            btns = ttk.Frame(fr)
+            btns.grid(row=1, column=1, sticky="w")
+            ttk.Button(btns, text="Tambah material",
+                       command=lambda: self.add_material(i)).pack(side="left")
+            ttk.Button(btns, text="Ganti material...",
+                       command=lambda: self.pick_material(i)).pack(side="left", padx=4)
+            if ptr.get("m_PathID"):
+                ttk.Button(btns, text="File ID (%d)..." % ptr.get("m_FileID", 0),
+                           command=lambda: self.pick_file_id(i)).pack(side="left")
+            return
+        mtree = read_tree(mat[1])
+        ttk.Label(fr, text="%s  #%d%s" % (mtree.get("m_Name", ""), mat[1].path_id,
+                                          "  (dipakai bersama)" if ed.material_shared(i) else "")
+                  ).grid(row=0, column=1, sticky="w")
+        line = ttk.Frame(fr)
+        line.grid(row=1, column=1, sticky="w")
+        names = [n for n, _ in texenv_items(mtree)]
+        key = (ed.rend.path_id, i)
+        prop = self._props.get(key)
+        if prop not in names:
+            prop = main_prop(mtree)
+        cmb = ttk.Combobox(line, state="readonly", values=names, width=16)
+        cmb.set(prop or "")
+        cmb.pack(side="left")
+        cmb.bind("<<ComboboxSelected>>",
+                 lambda e: (self._props.__setitem__(key, cmb.get()), self.schedule_reload()))
+        tex = ed.texture(i, prop) if prop else None
+        tname = "(tidak ada texture)"
+        if tex:
+            tname = read_tree(tex[1]).get("m_Name", "") or "#%d" % tex[1].path_id
+            self._thumb(thumb, tex)
+        ttk.Label(line, text=tname[:28]).pack(side="left", padx=6)
+        btns = ttk.Frame(fr)
+        btns.grid(row=0, column=2, rowspan=2, sticky="e")
+        b = ttk.Button(btns, text="Ganti texture...", command=lambda: self.replace(i, prop))
+        b.pack(side="left")
+        if not prop:
+            b.state(["disabled"])
+        ttk.Button(btns, text="Jadikan unik",
+                   command=lambda: self.make_unique(i, prop)).pack(side="left", padx=4)
+        ttk.Button(btns, text="Ganti material...",
+                   command=lambda: self.pick_material(i)).pack(side="left")
+        ttk.Button(btns, text="File ID (%d)..." % ptr.get("m_FileID", 0),
+                   command=lambda: self.pick_file_id(i)).pack(side="left", padx=(4, 0))
+
+    def _thumb(self, lbl, tex):
+        st, o = tex
+        key = (id(o), id(o.data))
+        if key in self._thumbs:
+            self._show_thumb(lbl, self._thumbs[key])
+            return
+        lbl.config(text="...")
+        self._tq.append((lbl, key, (st["all_objs"], o.path_id)))
+        if not self._tq_run:
+            self._tq_run = True
+            self.after(20, self._thumb_step)
+
+    def _show_thumb(self, lbl, img):
+        try:
+            ph = ImageTk.PhotoImage(img, master=self)
+            self._photos.append(ph)
+            lbl.config(image=ph, text="")
+        except tk.TclError:
+            pass                      # baris sudah dibangun ulang
+
+    def _thumb_step(self):
+        if not self._tq or not self.winfo_exists():
+            self._tq_run = False
+            return
+        lbl, key, ref = self._tq.pop(0)
+        try:
+            if key not in self._thumbs:
+                img = self.app.preview._decode(ref)[0]
+                k = self.THUMB / max(img.size)
+                self._thumbs[key] = img.resize((max(1, int(img.width * k)),
+                                                max(1, int(img.height * k))))
+            self._show_thumb(lbl, self._thumbs[key])
+        except Exception:
+            try:
+                lbl.config(text="?")
+            except tk.TclError:
+                pass
+        self.after(10, self._thumb_step)
+
+    # ------------------------------------------------------------ aksi
+    def run(self, label, fn):
+        """Jalankan satu operasi: gagal = dibatalkan utuh, sukses = masuk undo."""
+        ed = self.ed
+        ed.begin()
+        self.app.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            def job():
+                m = fn(ed)
+                ed.register_created()
+                return m
+            msg = self.app.run_busy("Memproses... (encode texture bisa lama)", job)
+        except Exception as e:
+            ed.rollback()
+            self._after_change()
+            messagebox.showerror(label + " gagal", str(e), parent=self)
+            self.app.say("GAGAL %s: %s" % (label, e))
+            return False
+        finally:
+            self.app.config(cursor="")
+        self.undo_stack.append(ed.commit(label))
+        self._after_change()
+        self.app.say("OK: %s%s. Jangan lupa Save All." % (label, " - " + msg if msg else ""))
+        return True
+
+    def _after_change(self):
+        app, pv = self.app, self.app.preview
+        pv._full_cache.clear()
+        pv._tex_cache.clear()
+        pv._tt.clear()
+        app._setup_types()
+        app.reload_assets()
+        app.reload_allfiles()
+        app._set_dirty(app.dirty)
+        if app.dirty is False:
+            pv.invalidate()
+        if app.cur_pid in app.all_objs:
+            app.show_object(app.cur_pid, keep=True)
+        self.schedule_reload()
+
+    def undo(self):
+        if not self.undo_stack:
+            return
+        rec = self.undo_stack.pop()
+        try:
+            self.ed.revert(rec)
+        except Exception as e:
+            messagebox.showerror("Undo gagal", str(e), parent=self)
+            return
+        self._after_change()
+        self.app.say("Undo: %s" % rec["label"])
+
+    def _template(self, i):
+        for j in range(self.ed.slot_count()):
+            if j != i and self.ed.material(j):
+                return j
+        return None
+
+    def add_material(self, i):
+        j = self._template(i)
+        if j is None:
+            self.pick_material(i)
+            return
+        self.run("tambah material slot %d" % i, lambda ed: ed.new_material(i, template=j))
+
+    def make_unique(self, i, prop):
+        ed = self.ed
+        need_mat = ed.material_shared(i)
+        has_tex = bool(prop and ed.texture(i, prop))
+        if not need_mat and not (has_tex and ed.texture_shared(i, prop)):
+            messagebox.showinfo("Sudah unik", "Material dan texture slot ini tidak dipakai "
+                                "di tempat lain.", parent=self)
+            return
+
+        def op(e):
+            if need_mat:
+                e.new_material(i)
+            if prop and e.texture(i, prop) and e.texture_shared(i, prop):
+                e.own_texture(i, prop)
+        self.run("jadikan unik slot %d" % i, op)
+
+    def replace(self, i, prop, path=None):
+        ed = self.ed
+        if not ed.material(i) or not prop:
+            return
+        path = path or filedialog.askopenfilename(
+            parent=self, title="Gambar untuk submesh %d (%s)" % (i, prop),
+            filetypes=list(Texture2DPlugin.import_filetypes) + [("Semua file", "*.*")])
+        if not path:
+            return
+        has = ed.texture(i, prop) is not None
+        shared_m, shared_t = ed.material_shared(i), has and ed.texture_shared(i, prop)
+        unique = False
+        if shared_m or shared_t:
+            r = messagebox.askyesnocancel(
+                "Dipakai bersama",
+                "Material/texture ini juga dipakai di tempat lain.\n\n"
+                "Ya = bikin salinan khusus slot ini\nTidak = ganti di semua pemakai",
+                parent=self)
+            if r is None:
+                return
+            unique = r
+
+        def op(e):
+            if unique and shared_m:
+                e.new_material(i)
+            if not e.texture(i, prop) or (unique and e.texture_shared(i, prop)):
+                e.own_texture(i, prop)
+            return e.import_image(i, prop, path)
+        self.run("ganti texture slot %d" % i, op)
+
+    def pick_file_id(self, i):
+        ed, st = self.ed, self.st
+        ptr = ed.materials()[i]
+        now, pid = ptr.get("m_FileID", 0), ptr.get("m_PathID", 0)
+        paths = [str(e.path) for e in (getattr(ed.rend.assets_file, "externals", None) or [])]
+
+        w = tk.Toplevel(self)
+        w.title("File ID material slot %d" % i)
+        w.transient(self)
+        ttk.Label(w, padding=(8, 8, 8, 2),
+                  text="PathID #%d tetap, cuma File ID yang diganti." % pid).pack(anchor="w")
+        lb = tk.Listbox(w, width=84, height=min(16, max(4, len(paths) + 1)),
+                        exportselection=False)
+        lb.pack(fill="both", expand=True, padx=8)
+        for fid in range(len(paths) + 1):
+            name = "file ini" if fid == 0 else paths[fid - 1].rsplit("/", 1)[-1]
+            r = ed.resolve(st, {"m_FileID": fid, "m_PathID": pid}, ed.rend)
+            if r and r[1].type.name == "Material":
+                what = "-> " + (self.app._peek_name(r[0], pid) or "(material)")
+            elif r:
+                what = "#%d bukan Material" % pid
+            elif fid and self.app._resolve_ext(paths[fid - 1]) is None:
+                what = "(file belum terbuka)"
+            else:
+                what = "#%d tidak ada" % pid
+            lb.insert("end", "%d  %s   %s%s" % (fid, name, what,
+                                              "   (sekarang)" if fid == now else ""))
+        if 0 <= now <= len(paths):
+            lb.selection_set(now)
+            lb.see(now)
+
+        def ok(*_):
+            sel = lb.curselection()
+            if not sel:
+                return
+            fid = sel[0]
+            w.destroy()
+            if fid != now:
+                self.run("ganti File ID slot %d ke %d" % (i, fid),
+                         lambda e: e.set_file_id(i, fid))
+
+        lb.bind("<Double-Button-1>", ok)
+        lb.bind("<Return>", ok)
+        w.bind("<Escape>", lambda e: w.destroy())
+        bar = ttk.Frame(w, padding=8)
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Batal", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Ganti", command=ok).pack(side="right", padx=6)
+        lb.focus_set()
+
+    def pick_material(self, i):
+        st, sf = self.st, self.ed.rend.assets_file
+        found = []                      # (nama, pid, (doc, pid), urutan file, label file)
+        for di, d in enumerate([st] + [d for d in self.app.docs if d is not st]):
+            fn = os.path.basename(d["path"] or "?")
+            for p, o in d["all_objs"].items():
+                if o.type.name != "Material":
+                    continue
+                if o.assets_file is sf:
+                    lab = "file ini"
+                else:
+                    lab = fn if len(fn) <= 16 else fn[:8] + "..." + fn[-4:]
+                found.append((self.app._peek_name(d, p), p, (d, p), di, lab))
+        found.sort(key=lambda x: (x[3], x[1]))          # file ini dulu, lalu Path ID naik
+        if not found:
+            messagebox.showinfo("Ganti material", "Tidak ada Material di semua file yang "
+                                "terbuka. Buka dulu file yang berisi materialnya.", parent=self)
+            return
+        ed, size = self.ed, 256
+        cur = ed.material(i)
+        multi = any(f[4] != "file ini" for f in found)  # ada material di luar file ini?
+
+        w = tk.Toplevel(self)
+        w.title("Ganti material slot %d" % i)
+        w.transient(self)
+        body = ttk.Frame(w, padding=8)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(1, weight=1)
+
+        q = tk.StringVar()
+        ent = ttk.Entry(body, textvariable=q)
+        ent.grid(row=0, column=0, columnspan=2, sticky="we", pady=(0, 4))
+        cols = ("id", "name", "file") if multi else ("id", "name")
+        lb = ttk.Treeview(body, columns=cols, show="headings", selectmode="browse", height=18)
+        for c, t, wd, an in (("id", "ID", 60, "e"), ("name", "Nama", 210, "w"),
+                             ("file", "File", 110, "w")):
+            if c in cols:
+                lb.heading(c, text=t, command=lambda c=c: resort(c))
+                lb.column(c, width=wd, anchor=an, stretch=(c == "name"))
+        lb.tag_configure("cur", background="#fff3b0")
+        lb.grid(row=1, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(body, orient="vertical", command=lb.yview)
+        sb.grid(row=1, column=1, sticky="ns")
+        lb.configure(yscrollcommand=sb.set)
+
+        side = ttk.Frame(body)
+        side.grid(row=1, column=2, sticky="n", padx=(8, 0))
+        box = tk.Frame(side, width=size, height=size, bg="#2b2b2b")
+        box.pack()
+        box.pack_propagate(False)
+        pic = tk.Label(box, bg="#2b2b2b", fg="#bbbbbb", wraplength=size - 16)
+        pic.pack(fill="both", expand=True)
+        info = ttk.Label(side, wraplength=size, justify="left")
+        info.pack(anchor="w", pady=(6, 0))
+
+        shown, cache, pend = [], {}, [None]
+        order = ["id", False]                          # kolom urut, terbalik?
+
+        def selected():
+            sel = lb.selection()
+            return shown[int(sel[0])] if sel else None
+
+        def is_current(key):
+            return bool(cur) and cur[1] is key[0]["all_objs"].get(key[1])
+
+        def load(key):
+            """-> (gambar atau None, keterangan) untuk material key = (doc, pid)."""
+            mdoc, pid = key
+            mat = mdoc["all_objs"][pid]
+            tree = read_tree(mat)
+            prop = main_prop(tree)
+            ptr = dict(texenv_items(tree)).get(prop, {}).get("m_Texture") if prop else None
+            if not ptr or not ptr.get("m_PathID"):
+                return None, "Material ini tidak punya texture."
+            tex = ed.resolve(mdoc, ptr, mat)
+            if not tex:
+                return None, "Texture ada di file yang belum terbuka."
+            img = self.app.preview._decode((tex[0]["all_objs"], tex[1].path_id))[0]
+            name = read_tree(tex[1]).get("m_Name", "") or "#%d" % tex[1].path_id
+            text = "%s\n%d x %d (%s)" % (name, img.width, img.height, prop)
+            k = size / max(img.size)
+            return img.resize((max(1, int(img.width * k)), max(1, int(img.height * k)))), text
+
+        def show():
+            pend[0] = None
+            key = selected()
+            if key is None:
+                pic.config(image="", text="")
+                info.config(text="")
+                return
+            ck = (id(key[0]), key[1])
+            if ck not in cache:
+                try:
+                    img, text = load(key)
+                    cache[ck] = (ImageTk.PhotoImage(img, master=w) if img else None, text)
+                except Exception as e:
+                    cache[ck] = (None, "Preview gagal: %s" % str(e)[:120])
+            photo, text = cache[ck]
+            pic.config(image=photo or "", text="" if photo else "(tanpa preview)")
+            info.config(text=text)
+
+        def later(*_):
+            if pend[0] is None:
+                pend[0] = w.after(60, show)
+
+        def select(n):
+            lb.selection_set(str(n))
+            lb.focus(str(n))
+            lb.see(str(n))
+            later()
+
+        def fill(*_):
+            lb.delete(*lb.get_children())
+            term = q.get().strip().lower().lstrip("#")
+            rows = [f for f in found if term in f[0].lower() or term in str(f[1])]
+            kfn = {"id": lambda f: (f[3], f[1]), "name": lambda f: (f[0].lower(), f[1]),
+                   "file": lambda f: (f[3], f[1])}[order[0]]
+            rows.sort(key=kfn, reverse=order[1])
+            shown[:] = [f[2] for f in rows]
+            now = 0
+            for n, f in enumerate(rows):
+                cur_tag = is_current(f[2])
+                if cur_tag:
+                    now = n
+                vals = (f[1], f[0] + ("   (dipakai)" if cur_tag else ""), f[4])
+                lb.insert("", "end", iid=str(n), values=vals[:len(cols)],
+                          tags=("cur",) if cur_tag else ())
+            if shown:
+                select(now)
+            else:
+                later()
+
+        def resort(c):
+            order[:] = [c, (not order[1]) if order[0] == c else False]
+            fill()
+
+        def move(step):
+            sel = lb.selection()
+            if shown:
+                select(min(len(shown) - 1, max(0, (int(sel[0]) if sel else 0) + step)))
+            return "break"
+
+        def ok(*_):
+            key = selected()
+            if key is not None:
+                w.destroy()
+                self.run("ganti material slot %d ke #%d" % (i, key[1]),
+                         lambda e: e.assign(i, key[1], key[0]))
+
+        q.trace_add("write", fill)
+        lb.bind("<<TreeviewSelect>>", later)
+        lb.bind("<Double-Button-1>", lambda e: ok() if lb.identify_region(e.x, e.y) == "cell"
+                else None)
+        lb.bind("<Return>", ok)
+        ent.bind("<Return>", ok)
+        ent.bind("<Down>", lambda e: move(1))
+        ent.bind("<Up>", lambda e: move(-1))
+        w.bind("<Escape>", lambda e: w.destroy())
+        bar = ttk.Frame(w, padding=(8, 0, 8, 8))
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Batal", command=w.destroy).pack(side="right")
+        ttk.Button(bar, text="Ganti", command=ok).pack(side="right", padx=6)
+        fill()
+        ent.focus_set()
+
+
 # ============================== GUI ==============================
 # state per-file yang ditukar saat pindah tab
+# go_info/go_children/go_roots/hier_ready/cur_item TIDAK ikut ditukar: itu milik file yang
+# hierarkinya sedang ditampilkan (lihat App._view), bukan file yang sedang diedit.
 STATE_KEYS = ("sfiles", "env", "path", "dirty", "all_objs", "by_type", "tt_cache", "tt_err",
-              "names", "go_info", "go_children", "go_roots", "hier_ready", "history",
-              "cur_pid", "cur_item", "sort_col", "sort_rev")
+              "names", "history", "cur_pid", "sort_col", "sort_rev")
+XKEY_BASE = -(1 << 62)   # kunci hierarki untuk GameObject file lain (Path ID asli bisa negatif)
+
+
+def _view_prop(key):
+    return property(lambda self: self._view()[key],
+                    lambda self, v: self._view().__setitem__(key, v))
+
+
+class FileList(ttk.Labelframe):
+    """Daftar file terbuka secara vertikal; antarmukanya meniru ttk.Notebook."""
+
+    def __init__(self, parent):
+        super().__init__(parent, text="Daftar File", padding=(2, 2))
+        self.all_var = tk.BooleanVar(value=False)
+        self.on_select_all = None        # diisi App: fungsi(bool)
+        self.chk_all = ttk.Checkbutton(self, text="Pilih semua", variable=self.all_var,
+                                       command=self._on_check)
+        self.chk_all.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 2))
+        self.lb = tk.Listbox(self, width=34, activestyle="none",
+                             exportselection=False, selectmode="browse")
+        self._full = []                  # nama lengkap per baris (Listbox cuma isi versi pendek)
+        self._tip = None
+        self._tip_i = -1
+        self.lb.bind("<Motion>", self._tip_motion, add="+")
+        self.lb.bind("<Leave>", lambda e: self._tip_hide(), add="+")
+        self.lb.bind("<ButtonPress>", lambda e: self._tip_hide(), add="+")
+        ys = ttk.Scrollbar(self, orient="vertical", command=self.lb.yview)
+        xs = ttk.Scrollbar(self, orient="horizontal", command=self.lb.xview)
+        self.lb.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        self.lb.grid(row=1, column=0, sticky="nsew")
+        ys.grid(row=1, column=1, sticky="ns")
+        xs.grid(row=2, column=0, sticky="ew")
+        self.rowconfigure(1, weight=1)
+        self.columnconfigure(0, weight=1)
+        self._cur = -1
+
+    @property
+    def all_mode(self):
+        return self.all_var.get()
+
+    def _paint(self):
+        """Gambar ulang seleksi: semua baris kalau Select all, kalau tidak cuma _cur."""
+        self.lb.selection_clear(0, "end")
+        if self.all_mode:
+            if self.lb.size():
+                self.lb.selection_set(0, "end")
+        elif 0 <= self._cur < self.lb.size():
+            self.lb.selection_set(self._cur)
+
+    def _on_check(self):
+        if self.all_mode and not self.lb.size():
+            self.all_var.set(False)
+        self._paint()
+        if self.on_select_all:
+            self.on_select_all(self.all_mode)
+
+    def set_all(self, on):
+        if self.all_mode != bool(on):
+            self.all_var.set(bool(on))
+            self._on_check()
+
+    def bind(self, seq, func=None, add=None):
+        return self.lb.bind(seq, func, add)
+
+    MAXLEN = 34
+
+    @classmethod
+    def _short(cls, text):
+        """Potong di tengah biar awal & akhir nama (yang membedakan hash) tetap kelihatan."""
+        star = text.endswith("*")
+        core = text[:-1] if star else text
+        if len(core) > cls.MAXLEN:
+            keep = cls.MAXLEN - 1
+            core = core[:keep - keep // 2] + "\u2026" + core[-(keep // 2):]
+        return core + ("*" if star else "")
+
+    def _tip_motion(self, e):
+        i = self.clicked(e)
+        if i < 0 or i >= len(self._full) or self._full[i] == self.lb.get(i):
+            self._tip_hide()
+            return
+        if i == self._tip_i and self._tip is not None:
+            self._tip.geometry("+%d+%d" % (e.x_root + 14, e.y_root + 12))
+            return
+        self._tip_hide()
+        self._tip_i = i
+        t = tk.Toplevel(self)
+        t.wm_overrideredirect(True)
+        t.attributes("-topmost", True)
+        tk.Label(t, text=self._full[i], background="#ffffe0", relief="solid",
+                 borderwidth=1, padx=4, pady=1).pack()
+        t.geometry("+%d+%d" % (e.x_root + 14, e.y_root + 12))
+        self._tip = t
+
+    def _tip_hide(self):
+        if self._tip is not None:
+            self._tip.destroy()
+        self._tip, self._tip_i = None, -1
+
+    def tabs(self):
+        return tuple(self._full)
+
+    def add(self, child, text=""):
+        self._full.append(text)
+        self.lb.insert("end", self._short(text))
+
+    def tab(self, i, text):
+        if not 0 <= i < self.lb.size() or self._full[i] == text:
+            return
+        self._full[i] = text
+        self.lb.delete(i)
+        self.lb.insert(i, self._short(text))
+        self._paint()
+
+    def select(self, i=None):
+        if i is None:
+            sel = self.lb.curselection()
+            if sel and not self.all_mode:
+                self._cur = sel[0]
+            return self._cur
+        if not isinstance(i, int):      # frame dari _load = file yang baru ditambah
+            i = self.lb.size() - 1
+        self._cur = i
+        self._paint()
+        self.lb.see(i)
+
+    def clicked(self, event):
+        """Index baris yang diklik user (atau -1)."""
+        i = self.lb.nearest(event.y)
+        box = self.lb.bbox(i) if i >= 0 else None
+        if not box or not box[1] <= event.y < box[1] + box[3]:
+            return -1
+        return i
+
+    def index(self, what):
+        if isinstance(what, int):
+            return what
+        if str(what).startswith("@"):
+            y = int(what.split(",")[1])
+            i = self.lb.nearest(y)
+            box = self.lb.bbox(i) if i >= 0 else None
+            if not box or not box[1] <= y < box[1] + box[3]:
+                raise tk.TclError("bukan di atas item")
+            return i
+        return int(what)
+
+    def forget(self, i):
+        self._tip_hide()
+        self.lb.delete(i)
+        if 0 <= i < len(self._full):
+            del self._full[i]
+        self._cur = -1
+        if not self.lb.size():
+            self.set_all(False)
+
+
+def explorer_key(path):
+    """Urutan nama ala File Explorer: tanpa beda huruf besar/kecil, angka dibaca sebagai angka."""
+    name = os.path.basename(path or "").lower()
+    return [(1, int(t)) if t[0] in "0123456789" else (2 if t.isalpha() else 0, t)
+            for t in re.findall(r"[0-9]+|.", name, re.S)]
 
 
 class App(_Base):
+    go_info = _view_prop("go_info")
+    go_children = _view_prop("go_children")
+    go_roots = _view_prop("go_roots")
+    hier_ready = _view_prop("hier_ready")
+    cur_item = _view_prop("cur_item")
+
     def __init__(self):
         super().__init__()
         self.title("Asset Repacker - Unity Repacker Asset")
@@ -3463,13 +5542,15 @@ class App(_Base):
             self.iconbitmap(os.path.join(base, "logo.ico"))
         except Exception:
             pass
-        self.geometry("1180x760")
+        self.geometry("1500x760")
         self.minsize(900, 560)
 
         self.docs = []        # daftar state file yang terbuka
         self.cur_doc = -1
         self._tab_ctx = None
         self.xhistory = []    # riwayat lompatan antar file: (path_file, pid)
+        self.multi_go = []    # GameObject yang dipilih bersamaan di Hierarki
+        self._xnodes, self._xrev = {}, {}     # GameObject dari file lain (kunci negatif)
         self.prop_paths = {}
         self.rel_paths = {}
         self._ctree_owner = None   # GameObject yang lagi ditampilkan di panel Komponen
@@ -3477,19 +5558,26 @@ class App(_Base):
         self.scale = tk.StringVar(value="1.0")
         self.flip_x = tk.BooleanVar(value=True)
         self.flip_v = tk.BooleanVar(value=False)
+        self.dae_scale = tk.StringVar(value="1.0")
+        self.dae_flip_x = tk.BooleanVar(value=True)
+        self.dae_flip_v = tk.BooleanVar(value=False)
         self.dae_mode = tk.StringVar(value=DAE_RESET)
+        self.dae_weighted = tk.BooleanVar(value=True)
+        self.dae_sharp = tk.StringVar(value="90")
         self.tex_format = tk.StringVar(value=ASLI)
-        self.tex_mips = tk.BooleanVar(value=True)
+        self.tex_mips = tk.BooleanVar(value=False)
+        self.astc_q = tk.StringVar(value=ASTC_DEFAULT)
         self.search = tk.StringVar()
         self.gsearch = tk.StringVar()
         self.type_filter = tk.StringVar(value="Semua tipe")
         self.all_search = tk.StringVar()
         self.all_type_filter = tk.StringVar(value="Semua tipe")
         self.status = tk.StringVar(value="Siap.")
-        self._af_sel_di = None   # file aktif di panel kiri tab Semua File
 
         self.plugins, plugin_errors = load_plugins()
-        self._restore(self._new_state())
+        self.host = None       # doc pemilik hierarki, kalau beda dari file yang diedit
+        self._blank = self._new_state()
+        self._restore(self._blank)
 
         self._style()
         self._build_menu()
@@ -3528,9 +5616,85 @@ class App(_Base):
         for k in STATE_KEYS:
             setattr(self, k, st[k])
 
+    # ------------------------------------------- edit lintas file dari Hierarki
+    def _view(self):
+        """Doc yang hierarki & daftar asset-nya sedang ditampilkan."""
+        if self.host is not None:
+            return self.host
+        if 0 <= self.cur_doc < len(self.docs):
+            return self.docs[self.cur_doc]
+        return self._blank
+
+    @property
+    def host_objs(self):
+        return self._view()["all_objs"]
+
+    def _doc_of(self, objs):
+        return next((d for d in self.docs if d["all_objs"] is objs), None)
+
+    @staticmethod
+    def tt_in(d, pid):
+        """Typetree objek milik doc `d` (cache yang sama dengan self.tt)."""
+        c = d["tt_cache"]
+        if pid not in c:
+            c[pid] = read_tree(d["all_objs"][pid])
+        return c[pid]
+
+    def key_of(self, pid):
+        """PathID GameObject di file yang diedit -> kunci di hierarki yang tampil, atau None."""
+        if pid is None:
+            return None
+        if not self.hier_ready:
+            self.build_hierarchy()
+        if self.all_objs is self.host_objs:
+            return pid if pid in self.all_objs else None
+        k = self._xrev.get((self.path, pid))
+        return k if k in self.go_info else None
+
+    def _clear_editor(self):
+        self.props.delete(*self.props.get_children())
+        self.ctree.delete(*self.ctree.get_children())
+        self.prop_paths = {}
+        self._ctree_owner = None
+        self.cur_pid = None
+        self.lbl_obj.config(text="(pilih asset di kiri)")
+
+    def _activate(self, d):
+        """Ganti file yang DIEDIT tanpa mengganti hierarki / daftar file yang tampil."""
+        if d is None or d["all_objs"] is self.all_objs:
+            return
+        view = self._view()
+        self._stash()
+        self.cur_doc = next(i for i, x in enumerate(self.docs) if x is d)
+        self._restore(d)
+        self.host = None if d is view else view
+        self._clear_editor()
+        self._update_title()
+
+    def _return_to(self, view, edit):
+        """Kembali ke tampilan `view` + file edit `edit` setelah operasi yang berpindah file."""
+        for i, d in enumerate(self.docs):
+            if d is view:
+                self._select_doc(i)
+        if edit is not view:
+            self._activate(edit)
+
+    def select_key(self, key):
+        """Pilih GameObject (kunci hierarki) di tab Hierarki, file mana pun pemiliknya."""
+        self.lnb.select(self.tab_hier)
+        if not self.hier_ready or self.gsearch.get() or not self.gtree.exists(str(key)):
+            self.gsearch.set("")
+            self.reload_hier()
+        if self.gtree.exists(str(key)):
+            self.gtree.selection_set(str(key))
+            self.gtree.focus(str(key))
+            self.gtree.see(str(key))
+            self._select_item(key, force=True)
+
     def _refresh_view(self):
         """Bangun ulang semua panel dari state file aktif."""
         cp, ci = self.cur_pid, self.cur_item
+        self.multi_go = []
         for t in (self.gtree, self.ctree, self.props, self.reltree):
             t.delete(*t.get_children())
         self.prop_paths = {}
@@ -3579,23 +5743,53 @@ class App(_Base):
         self.switch_doc(i)
 
     def switch_doc(self, i):
-        if i == self.cur_doc or not (0 <= i < len(self.docs)):
+        if not (0 <= i < len(self.docs)) or (i == self.cur_doc and self.host is None):
             return
         self._stash()
+        self.host = None
         self.cur_doc = i
         self._restore(self.docs[i])
         self._refresh_view()
         self._refresh_tabs()
         self._update_title()
 
+    def show_all_files(self, on):
+        """Select all di File List: tampilkan gabungan asset semua file."""
+        if on:
+            self.lnb.add(self.tab_allfiles, text="Semua File")   # juga memunculkan lagi tab yang di-hide
+            self.lnb.select(self.tab_allfiles)
+            self._setup_all_types()
+            self.reload_allfiles()
+        else:
+            if str(self.tab_allfiles) in self.lnb.tabs():
+                if self.lnb.select() == str(self.tab_allfiles):
+                    self.lnb.select(self.tab_assets)
+                self.lnb.hide(self.tab_allfiles)
+        self._update_status()
+
+    def _on_doc_click(self, event):
+        # klik satu file saat Select all aktif = keluar dari mode semua file
+        if not self.dnb.all_mode:
+            return
+        i = self.dnb.clicked(event)
+        if i < 0:
+            return
+        self.dnb.set_all(False)
+        self.dnb.select(i)
+        if self.docs[i] is not self._view():
+            self.switch_doc(i)
+
     def _on_doc_tab(self, event=None):
+        if self.dnb.all_mode:
+            self.dnb._paint()
+            return
         if not self.dnb.tabs():
             return
         try:
             i = self.dnb.index(self.dnb.select())
         except tk.TclError:
             return
-        if i != self.cur_doc:
+        if 0 <= i < len(self.docs) and self.docs[i] is not self._view():
             self.switch_doc(i)
 
     def on_tab_menu(self, event):
@@ -3621,13 +5815,14 @@ class App(_Base):
     def close_doc(self, i):
         if not (0 <= i < len(self.docs)):
             return False
-        if i != self.cur_doc:
-            self._select_doc(i)
+        self._select_doc(i)
         if not self.confirm_discard():
             return False
         self._stash()
         self.dnb.forget(i)
         del self.docs[i]
+        for d in self.docs:
+            d["hier_ready"] = False
         if not self.docs:
             self.cur_doc = -1
             self._restore(self._new_state())
@@ -3651,39 +5846,36 @@ class App(_Base):
                 st.theme_use(th)
                 break
         st.configure("Treeview", rowheight=20)
-        st.configure("Toolbar.TButton", padding=(8, 3))
+        st.configure("Toolbar.TButton", padding=(5, 2))
 
     def _build_menu(self):
         mb = tk.Menu(self)
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Open (bisa banyak file)...", accelerator="Ctrl+O",
+        m.add_command(label="Buka (bisa banyak file)...", accelerator="Ctrl+O",
                       command=self.open_file)
-        m.add_command(label="Open folder (semua file Unity di dalamnya)...",
+        m.add_command(label="Buka folder (semua file Unity di dalamnya)...",
                       command=self.open_folder)
         m.add_command(label="Buka dependency file ini yang belum terbuka",
                       command=lambda: self.open_missing_deps())
         m.add_separator()
-        m.add_command(label="Save", accelerator="Ctrl+S", command=self.save)
-        m.add_command(label="Save As...", command=self.save_as)
-        m.add_command(label="Save All", command=self.save_all)
-        m.add_command(label="Close file ini", accelerator="Ctrl+W",
+        m.add_command(label="Simpan", accelerator="Ctrl+S", command=self.save)
+        m.add_command(label="Simpan Sebagai...", command=self.save_as)
+        m.add_command(label="Simpan Semua", command=self.save_all)
+        m.add_command(label="Tutup file ini", accelerator="Ctrl+W",
                       command=lambda: self.close_doc(self.cur_doc))
         m.add_separator()
-        m.add_command(label="Exit", command=self.on_close)
+        m.add_command(label="Keluar", command=self.on_close)
         mb.add_cascade(label="File", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Import ke asset terpilih...", command=self.import_selected)
-        m.add_command(label="Export asset terpilih...", command=self.export_selected)
+        m.add_command(label="Impor ke asset terpilih...", command=self.import_selected)
+        m.add_command(label="Ekspor asset terpilih...", command=self.export_selected)
         m.add_separator()
-        m.add_command(label="Import Raw ke asset terpilih...", command=self.import_raw)
-        m.add_command(label="Export Raw asset terpilih...", command=self.export_raw)
+        m.add_command(label="Impor Raw ke asset terpilih...", command=self.import_raw)
+        m.add_command(label="Ekspor Raw asset terpilih...", command=self.export_raw)
         m.add_separator()
-        m.add_command(label="Array: Tambah item", accelerator="Ins", command=self.add_item)
-        m.add_command(label="Array: Duplikat item", command=self.dup_item)
-        m.add_command(label="Array: Hapus item", accelerator="Del", command=self.del_item)
-        m.add_command(label="Array: Geser naik", command=lambda: self.move_item(-1))
-        m.add_command(label="Array: Geser turun", command=lambda: self.move_item(1))
+        m.add_command(label="Kloning Material terpilih (+ texture-nya)",
+                      command=self.clone_material)
         mb.add_cascade(label="Edit", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
@@ -3691,36 +5883,34 @@ class App(_Base):
         m.add_command(label="Tutup semua field", command=lambda: self.expand_all(False))
         m.add_command(label="Kembali", command=self.go_back)
         m.add_separator()
-        m.add_command(label="Dependencies file ini...", command=self.deps_dialog)
+        m.add_command(label="Dependensi file ini...", command=self.deps_dialog)
         m.add_command(label="Cari di semua file terbuka...", accelerator="Ctrl+F",
                       command=self.search_all)
-        m.add_separator()
-        m.add_command(label="Tab Semua File (gabungan semua file terbuka)",
-                      command=lambda: self.lnb.select(self.tab_allfiles))
-        m.add_command(label="Tab Terkait (Hierarchy+Mesh+Material+Texture bareng)",
-                      command=lambda: self.lnb.select(self.tab_related))
-        mb.add_cascade(label="View", menu=m)
+        mb.add_cascade(label="Tampilan", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
         for pl in self.plugins:
             sm = tk.Menu(m, tearoff=0)
-            sm.add_command(label="Import ke %s terpilih..." % pl.type_name,
+            sm.add_command(label="Impor ke %s terpilih..." % pl.type_name,
                            command=lambda pl=pl: self.plugin_import(pl))
-            sm.add_command(label="Export %s terpilih..." % pl.type_name,
-                           command=lambda pl=pl: self.plugin_export(pl))
+            if pl.can_export:
+                sm.add_command(label="Ekspor %s terpilih..." % pl.type_name,
+                               command=lambda pl=pl: self.plugin_export(pl))
             sm.add_separator()
-            sm.add_command(label="Import dari folder (cocokkan nama file)...",
+            sm.add_command(label="Impor dari folder (cocokkan nama file)...",
                            command=lambda pl=pl: self.plugin_import_folder(pl))
-            sm.add_command(label="Export semua %s ke folder..." % pl.type_name,
-                           command=lambda pl=pl: self.plugin_export_all(pl))
+            if pl.can_export:
+                sm.add_command(label="Ekspor semua %s ke folder..." % pl.type_name,
+                               command=lambda pl=pl: self.plugin_export_all(pl))
             m.add_cascade(label="%s  [%s]" % (pl.name, pl.type_name), menu=sm)
         m.add_separator()
         m.add_command(label="Info folder plugin...", command=self.plugin_info)
         mb.add_cascade(label="Plugin", menu=m)
 
         m = tk.Menu(mb, tearoff=0)
-        m.add_command(label="Opsi import 3D (.obj/.dae)...", command=self.import_options)
-        m.add_command(label="Opsi import texture (format)...", command=self.texture_options)
+        m.add_command(label="Opsi impor OBJ...", command=self.import_options)
+        m.add_command(label="Opsi impor DAE...", command=self.dae_options)
+        m.add_command(label="Opsi impor texture (format)...", command=self.texture_options)
         m.add_command(label="Cari pemakai Mesh terpilih", command=self.find_users)
         mb.add_cascade(label="Tools", menu=m)
 
@@ -3729,7 +5919,7 @@ class App(_Base):
             "Tentang", "Asset Repacker\nDrag & drop: %s\nPlugin:\n  %s"
             % (DND_MODE or "tidak aktif (pip install tkinterdnd2)",
                "\n  ".join("%s [%s]" % (p.name, p.type_name) for p in self.plugins))))
-        mb.add_cascade(label="Help", menu=m)
+        mb.add_cascade(label="Bantuan", menu=m)
         self.config(menu=mb)
 
     def plugin_info(self):
@@ -3740,49 +5930,40 @@ class App(_Base):
             "berisi instance subclass Plugin (lihat contoh di bagian atas skrip).\n"
             "Restart aplikasi setelah menambah plugin." % d)
 
-    def _tb(self, parent, text, cmd, pad=(0, 4)):
+    def _tb(self, parent, text, cmd, pad=(0, 2)):
         b = ttk.Button(parent, text=text, command=cmd, style="Toolbar.TButton")
         b.pack(side="left", padx=pad)
         return b
 
     def _sep(self, parent):
-        ttk.Separator(parent, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
+        ttk.Separator(parent, orient="vertical").pack(side="left", fill="y", padx=4, pady=2)
 
     def _build_ui(self):
         # toolbar
         tb = ttk.Frame(self, padding=(6, 4))
         tb.pack(fill="x")
-        self._tb(tb, "Open", self.open_file)
-        self._tb(tb, "Save", self.save)
-        self._tb(tb, "Save All", self.save_all)
+        self._tb(tb, "Buka", self.open_file)
+        self._tb(tb, "Simpan", self.save)
+        self._tb(tb, "Simpan Semua", self.save_all)
         self._sep(tb)
-        self._tb(tb, "Import", self.import_selected)
-        self._tb(tb, "Export", self.export_selected)
-        self._tb(tb, "Import Raw", self.import_raw)
-        self._tb(tb, "Export Raw", self.export_raw)
+        self._tb(tb, "Impor", self.import_selected)
+        self._tb(tb, "Ekspor", self.export_selected)
+        self._tb(tb, "Impor Raw", self.import_raw)
+        self._tb(tb, "Ekspor Raw", self.export_raw)
         self._sep(tb)
-        self._tb(tb, "+ Item", self.add_item)
-        self._tb(tb, "Duplikat", self.dup_item)
-        self._tb(tb, "Hapus", self.del_item)
-        self._tb(tb, "\u25B2", lambda: self.move_item(-1), pad=(0, 2))
-        self._tb(tb, "\u25BC", lambda: self.move_item(1), pad=(0, 2))
+        self._tb(tb, "\u29c9 Kloning Material", self.clone_material)
         self._sep(tb)
         self._tb(tb, "Ikuti PPtr", self.follow_ptr)
         self._tb(tb, "Kembali", self.go_back)
         self._sep(tb)
-        self._tb(tb, "Dependencies", self.deps_dialog)
+        self._tb(tb, "Dependensi", self.deps_dialog)
         self._tb(tb, "Cari Semua", self.search_all)
+        # nama file sudah ada di title bar; label disimpan (tidak ditampilkan) supaya kode lama tetap jalan
         self.lbl_file = ttk.Label(tb, text="(belum ada file)")
-        self.lbl_file.pack(side="right", padx=8)
 
         # tab file yang terbuka
-        self.dnb = ttk.Notebook(self)
-        self.dnb.pack(fill="x", padx=6, pady=(0, 2))
-        self.dnb.bind("<<NotebookTabChanged>>", self._on_doc_tab)
-        self.dnb.bind("<Button-3>", self.on_tab_menu)
-        self.dnb.bind("<Button-2>", self.on_tab_middle)
         self.tmenu = tk.Menu(self, tearoff=0)
-        self.tmenu.add_command(label="Save", command=self._save_ctx_doc)
+        self.tmenu.add_command(label="Simpan", command=self._save_ctx_doc)
         self.tmenu.add_command(label="Tutup file ini",
                                command=lambda: self.close_doc(self._tab_ctx))
 
@@ -3790,27 +5971,34 @@ class App(_Base):
         sb = ttk.Label(self, textvariable=self.status, relief="sunken", anchor="w",
                        padding=(6, 2))
         sb.pack(side="bottom", fill="x")
-        self.log = tk.Text(self, height=5, state="disabled", wrap="word")
+        self.log = tk.Text(self, height=3, state="disabled", wrap="word")
         self.log.pack(side="bottom", fill="x", padx=6, pady=(2, 4))
 
         pw = ttk.PanedWindow(self, orient="horizontal")
         pw.pack(fill="both", expand=True, padx=6, pady=(0, 2))
+        self.dnb = FileList(pw)
         left = ttk.Frame(pw)
         right = ttk.Frame(pw)
+        pw.add(self.dnb, weight=0)
+        self.dnb.bind("<<ListboxSelect>>", self._on_doc_tab)
+        self.dnb.bind("<ButtonRelease-1>", self._on_doc_click, add="+")
+        self.dnb.on_select_all = self.show_all_files
+        self.dnb.bind("<Button-3>", self.on_tab_menu)
+        self.dnb.bind("<Button-2>", self.on_tab_middle)
         pw.add(left, weight=2)
         pw.add(right, weight=3)
 
         # ---------------- kiri: notebook Asset List / Hierarchy / Semua File / Terkait
-        self.lnb = ttk.Notebook(left)
-        self.lnb.pack(fill="both", expand=True)
+        self.lpw = ttk.PanedWindow(left, orient="vertical")
+        self.lpw.pack(fill="both", expand=True)
+        self.lnb = ttk.Notebook(self.lpw)
+        self.lpw.add(self.lnb, weight=5)
         self.tab_assets = ttk.Frame(self.lnb)
         self.tab_hier = ttk.Frame(self.lnb)
         self.tab_allfiles = ttk.Frame(self.lnb)
         self.tab_related = ttk.Frame(self.lnb)
-        self.lnb.add(self.tab_assets, text="Asset List")
-        self.lnb.add(self.tab_hier, text="Scene Hierarchy")
-        self.lnb.add(self.tab_allfiles, text="Semua File")
-        self.lnb.add(self.tab_related, text="Terkait")
+        self.lnb.add(self.tab_assets, text="Daftar Asset")
+        self.lnb.add(self.tab_hier, text="Hierarki Scene")
         self.lnb.bind("<<NotebookTabChanged>>", self.on_ltab)
 
         # asset list
@@ -3827,9 +6015,9 @@ class App(_Base):
         af = ttk.Frame(self.tab_assets)
         af.pack(fill="both", expand=True)
         cols = ("name", "type", "pid", "size")
-        self.atree = ttk.Treeview(af, columns=cols, show="headings", selectmode="browse")
-        for c, t, w in (("name", "Name", 200), ("type", "Type", 110),
-                        ("pid", "Path ID", 120), ("size", "Size (bytes)", 90)):
+        self.atree = ttk.Treeview(af, columns=cols, show="headings", selectmode="extended")
+        for c, t, w in (("name", "Nama", 260), ("type", "Tipe", 110),
+                        ("pid", "Path ID", 90), ("size", "Ukuran (byte)", 90)):
             self.atree.heading(c, text=t, command=lambda c=c: self.sort_by(c))
             self.atree.column(c, width=w, anchor="w")
         asb = ttk.Scrollbar(af, orient="vertical", command=self.atree.yview)
@@ -3838,7 +6026,8 @@ class App(_Base):
         asb.pack(side="left", fill="y")
         self.atree.bind("<<TreeviewSelect>>", self.on_atree_select)
         self.atree.bind("<Button-3>", self.on_asset_menu)
-        self.drop_hint = ttk.Label(af, text="Drag & drop file .assets / .bundle ke sini\n"
+        self.atree.bind("<Delete>", self.delete_selected_assets)
+        self.drop_hint = ttk.Label(af, text="Seret & lepas file .assets / .bundle ke sini\n"
                                             "(boleh banyak file) atau File > Open",
                                    justify="center", foreground="#777777")
         self.drop_hint.place(relx=0.5, rely=0.5, anchor="center")
@@ -3853,63 +6042,42 @@ class App(_Base):
         gf = ttk.Frame(self.tab_hier)
         gf.pack(fill="both", expand=True)
         self.gtree = ttk.Treeview(gf, columns=("pid", "info"), show="tree headings",
-                                  selectmode="browse")
+                                  selectmode="extended")
         self.gtree.heading("#0", text="Nama")
         self.gtree.heading("pid", text="Path ID")
         self.gtree.heading("info", text="Info")
-        self.gtree.column("#0", width=220, anchor="w")
-        self.gtree.column("pid", width=100, anchor="w")
-        self.gtree.column("info", width=70, anchor="w")
+        self.gtree.column("#0", width=300, minwidth=160, anchor="w", stretch=True)
+        self.gtree.column("pid", width=56, minwidth=40, anchor="w", stretch=False)
+        self.gtree.column("info", width=58, minwidth=40, anchor="w", stretch=False)
         gsb = ttk.Scrollbar(gf, orient="vertical", command=self.gtree.yview)
         self.gtree.configure(yscrollcommand=gsb.set)
         self.gtree.pack(side="left", fill="both", expand=True)
         gsb.pack(side="left", fill="y")
         self.gtree.bind("<<TreeviewSelect>>", self.on_gtree_select)
+        self.gtree.bind("<Double-Button-1>", self._open_external_go)
+        if self.tk.call("tk", "windowingsystem") == "aqua":
+            self.gtree.bind("<Command-ButtonPress-1>", self._gtree_toggle)
 
-        # semua file: layout ala ABE — kiri daftar file, kanan asset dari file dipilih
-        af_pw = ttk.PanedWindow(self.tab_allfiles, orient="horizontal")
-        af_pw.pack(fill="both", expand=True)
-
-        # ── KIRI: "Files and Components" ─────────────────────────────────────
-        af_left = ttk.Frame(af_pw)
-        af_pw.add(af_left, weight=1)
-        ttk.Label(af_left, text="Files and Components",
-                  anchor="w", padding=(4, 4, 4, 2)).pack(fill="x")
-        fl_f = ttk.Frame(af_left)
-        fl_f.pack(fill="both", expand=True)
-        self.filetree = ttk.Treeview(fl_f, columns=("fileid",),
-                                     show="tree headings", selectmode="browse")
-        self.filetree.heading("#0",     text="File")
-        self.filetree.heading("fileid", text="File ID")
-        self.filetree.column("#0",     width=190, anchor="w", stretch=True)
-        self.filetree.column("fileid", width=55,  anchor="center", stretch=False)
-        fl_sb = ttk.Scrollbar(fl_f, orient="vertical", command=self.filetree.yview)
-        self.filetree.configure(yscrollcommand=fl_sb.set)
-        self.filetree.pack(side="left", fill="both", expand=True)
-        fl_sb.pack(side="left", fill="y")
-        self.filetree.bind("<<TreeviewSelect>>", self._on_filetree_select)
-
-        # ── KANAN: filter + asset list ────────────────────────────────────────
-        af_right = ttk.Frame(af_pw)
-        af_pw.add(af_right, weight=3)
-        gfb = ttk.Frame(af_right, padding=(0, 4))
+        # semua file (gabungan asset dari semua file yang sudah dibuka / di-import)
+        gfb = ttk.Frame(self.tab_allfiles, padding=(0, 4))
         gfb.pack(fill="x")
         ttk.Label(gfb, text="Tipe:").pack(side="left")
         self.cmb_all_type = ttk.Combobox(gfb, textvariable=self.all_type_filter,
                                          state="readonly", width=18,
                                          values=["Semua tipe"])
         self.cmb_all_type.pack(side="left", padx=(4, 10))
-        self.cmb_all_type.bind("<<ComboboxSelected>>", lambda e: self._reload_af_tree())
+        self.cmb_all_type.bind("<<ComboboxSelected>>", lambda e: self.reload_allfiles())
         ttk.Label(gfb, text="Cari:").pack(side="left")
         ttk.Entry(gfb, textvariable=self.all_search, width=18).pack(side="left", padx=4)
         ttk.Button(gfb, text="Refresh", command=self.reload_allfiles).pack(
             side="left", padx=(8, 0))
-        aaf = ttk.Frame(af_right)
+
+        aaf = ttk.Frame(self.tab_allfiles)
         aaf.pack(fill="both", expand=True)
-        acols = ("name", "type", "pid", "size")
+        acols = ("file", "name", "type", "pid")
         self.alltree = ttk.Treeview(aaf, columns=acols, show="headings", selectmode="browse")
-        for c, t, w in (("name", "Name", 180), ("type", "Type", 110),
-                        ("pid", "Path ID", 80), ("size", "Size (bytes)", 85)):
+        for c, t, w in (("file", "File", 120), ("name", "Nama", 200),
+                        ("type", "Tipe", 100), ("pid", "Path ID", 70)):
             self.alltree.heading(c, text=t)
             self.alltree.column(c, width=w, anchor="w")
         aasb = ttk.Scrollbar(aaf, orient="vertical", command=self.alltree.yview)
@@ -3917,6 +6085,10 @@ class App(_Base):
         self.alltree.pack(side="left", fill="both", expand=True)
         aasb.pack(side="left", fill="y")
         self.alltree.bind("<<TreeviewSelect>>", self.on_alltree_select)
+        ttk.Label(self.tab_allfiles, foreground="#777777", justify="left", wraplength=260,
+                  text="Menampilkan asset dari semua file (.assets/.bundle) yang sedang "
+                       "terbuka sebagai tab, digabung jadi satu daftar. Klik untuk lompat."
+                  ).pack(fill="x", padx=4, pady=(0, 4))
 
         # terkait: pratinjau gabungan GameObject -> Mesh -> Material -> Texture
         ttk.Label(self.tab_related, foreground="#777777", justify="left", wraplength=260,
@@ -3942,20 +6114,21 @@ class App(_Base):
 
         # panel Komponen: selalu terlihat di bawah notebook kiri, bukan cuma di
         # Scene Hierarchy, jadi tetap muncul saat menjelajah dari Asset List / Semua File
-        compf = ttk.Labelframe(left, text="Komponen (dari GameObject asset yang dipilih)",
+        compf = ttk.Labelframe(self.lpw, text="Komponen (dari GameObject asset yang dipilih)",
                                padding=(2, 2))
-        compf.pack(fill="both", expand=False, pady=(4, 0))
+        self.lpw.add(compf, weight=0)     # batasnya bisa digeser naik/turun
         self.ctree = ttk.Treeview(compf, columns=("type", "pid"), show="headings",
-                                  selectmode="browse", height=6)
+                                  selectmode="browse", height=3)
         self.ctree.heading("type", text="Komponen")
         self.ctree.heading("pid", text="Path ID")
-        self.ctree.column("type", width=220, anchor="w")
-        self.ctree.column("pid", width=110, anchor="w")
+        self.ctree.column("type", width=220, anchor="w", stretch=True)
+        self.ctree.column("pid", width=80, anchor="w", stretch=False)
         csb = ttk.Scrollbar(compf, orient="vertical", command=self.ctree.yview)
         self.ctree.configure(yscrollcommand=csb.set)
         self.ctree.pack(side="left", fill="both", expand=True)
         csb.pack(side="left", fill="y")
         self.ctree.bind("<<TreeviewSelect>>", self.on_ctree_select)
+        self.after(150, self._init_left_sash)
 
         # ---------------- kanan: editor data
         self.rnb = ttk.Notebook(right)
@@ -3965,7 +6138,7 @@ class App(_Base):
         self.preview = None
         if PreviewPanel is not None:
             self.preview = PreviewPanel(self.rnb, self, read_tree)
-            self.rnb.add(self.preview, text="Preview")
+            self.rnb.add(self.preview, text="Pratinjau")
         else:
             self.after(500, lambda: self.say("Preview nonaktif: %s (pip install numpy pillow)"
                                              % _PREVIEW_ERR))
@@ -4000,17 +6173,71 @@ class App(_Base):
                    ).pack(side="left", padx=(6, 0))
         ttk.Button(pb, text="\u25BC", width=3, command=lambda: self.move_item(1)
                    ).pack(side="left", padx=(2, 0))
+        ttk.Button(pb, text="Kloning Material", command=self.clone_material
+                   ).pack(side="left", padx=(10, 0))
         ttk.Button(pb, text="Buka semua", command=lambda: self.expand_all(True)
                    ).pack(side="left", padx=(10, 0))
         ttk.Button(pb, text="Tutup semua", command=lambda: self.expand_all(False)
                    ).pack(side="left", padx=(6, 0))
+
+    def _init_left_sash(self):
+        """Panel Komponen cukup ~6 baris; sisanya untuk daftar di atas. Tetap bisa digeser."""
+        try:
+            h = self.lpw.winfo_height()
+            if h < 200:
+                self.after(150, self._init_left_sash)
+                return
+            self.lpw.sashpos(0, max(h - 150, int(h * 0.7)))
+        except tk.TclError:
+            pass
+
+    def run_busy(self, text, fn):
+        """Jalankan fn() di thread, jendela utama tetap merespons (diblok oleh dialog
+        modal kecil). fn tidak boleh menyentuh widget Tk. Hasil/exception diteruskan."""
+        import threading
+        box = {}
+        self._opts = dict(fmt=self.tex_format.get(), mips=self.tex_mips.get(),
+                          astc=self.astc_q.get())
+
+        def work():
+            try:
+                box["r"] = fn()
+            except BaseException as e:      # noqa: BLE001
+                box["e"] = e
+        dlg = tk.Toplevel(self)
+        dlg.title("Memproses")
+        dlg.transient(self)
+        dlg.resizable(False, False)
+        dlg.protocol("WM_DELETE_WINDOW", lambda: None)
+        ttk.Label(dlg, text=text, padding=(20, 14, 20, 6)).pack()
+        pb = ttk.Progressbar(dlg, mode="indeterminate", length=240)
+        pb.pack(padx=20, pady=(0, 14))
+        pb.start(12)
+        dlg.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - dlg.winfo_width()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - dlg.winfo_height()) // 3
+        dlg.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
+        dlg.grab_set()
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+
+        def poll():
+            if th.is_alive():
+                dlg.after(60, poll)
+            else:
+                dlg.destroy()
+        dlg.after(60, poll)
+        dlg.wait_window()
+        self._opts = None
+        if "e" in box:
+            raise box["e"]
+        return box.get("r")
 
     def say(self, msg):
         self.log.configure(state="normal")
         self.log.insert("end", msg + "\n")
         self.log.see("end")
         self.log.configure(state="disabled")
-        self.status.set(msg)
         self.update_idletasks()
 
     def ask(self, title, text):
@@ -4020,15 +6247,67 @@ class App(_Base):
         try:
             return float(self.scale.get().replace(",", "."))
         except ValueError:
-            raise ValueError("Isi Scale (Tools > Opsi import 3D) dengan angka.")
+            raise ValueError("Isi Scale (Tools > Opsi import OBJ) dengan angka.")
+
+    def get_dae_sharp(self):
+        try:
+            return float(self.dae_sharp.get().replace(",", "."))
+        except ValueError:
+            return 90.0
+
+    def get_dae_scale(self):
+        try:
+            return float(self.dae_scale.get().replace(",", "."))
+        except ValueError:
+            raise ValueError("Isi Scale (Tools > Opsi import DAE) dengan angka.")
+
+    def _update_status(self):
+        """Status bar = ringkasan keadaan (pesan kejadian masuk ke log)."""
+        if not hasattr(self, "dnb"):
+            return
+        if not self.docs:
+            self.status.set("Siap. Belum ada file terbuka.")
+            return
+        parts = ["%d file terbuka" % len(self.docs)]
+        if self.dnb.all_mode:
+            parts.append("menampilkan semua file")
+        elif self.path:
+            parts.append("%s: %d objek" % (os.path.basename(self.path),
+                                            len(getattr(self, "all_objs", ()) or ())))
+        if any(d.get("dirty") for d in self.docs) or self.dirty:
+            parts.append("ada perubahan belum disimpan")
+        self.status.set("  \u2022  ".join(parts))
 
     def _update_title(self):
+        self._update_status()
         name = os.path.basename(self.path) if self.path else ""
         extra = " [%d file]" % len(self.docs) if len(self.docs) > 1 else ""
         self.title("Asset Repacker - %s%s%s" % (name + ("*" if self.dirty else ""),
                                           "" if name else "Unity Asset Extractor", extra))
 
+    def material_panel(self, go):
+        p = getattr(self, "_mat_panel", None)
+        if p is None or not p.winfo_exists():
+            p = self._mat_panel = MaterialPanel(self)
+        p.show(go)
+        return p
+
+    def _stale_hier(self):
+        """Hierarki file lain bisa memuat objek dari file ini: tandai perlu dibangun ulang."""
+        view = self._view()
+        for d in self.docs:
+            if d is not view:
+                d["hier_ready"] = False
+
     def _set_dirty(self, v=True):
+        if v:
+            self._stale_hier()
+            if self.host is not None:       # diedit lewat hierarki file lain
+                self.docs[self.cur_doc]["via_hier"] = True
+        self._usage_cache = None
+        p = getattr(self, "_mat_panel", None)
+        if p is not None and p.winfo_exists():
+            p.schedule_reload()
         self.dirty = v
         if v and getattr(self, "preview", None) is not None:
             self.preview.invalidate()       # data berubah: cache scene preview tidak valid lagi
@@ -4114,8 +6393,29 @@ class App(_Base):
             self.open_paths(list(ps))
 
     def open_paths(self, paths):
-        for p in paths:
+        for p in sorted(paths, key=explorer_key):
             self._load(p)
+        if len(paths) > 1:
+            self.sort_docs()
+
+    def sort_docs(self):
+        """Susun Daftar File sesuai abjad; file aktif & tampilan tidak berubah."""
+        if not self.docs:
+            return
+        self._stash()
+        cur, view = self.docs[self.cur_doc], self._view()
+        self.docs.sort(key=lambda d: explorer_key(d["path"]))
+        self.cur_doc = next(i for i, d in enumerate(self.docs) if d is cur)
+        lb = self.dnb
+        lb._tip_hide()
+        lb._full = [os.path.basename(d["path"] or "") + ("*" if d["dirty"] else "")
+                    for d in self.docs]
+        lb.lb.delete(0, "end")
+        for text in lb._full:
+            lb.lb.insert("end", lb._short(text))
+        lb.select(next(i for i, d in enumerate(self.docs) if d is view))
+        self._usage_cache = None
+        self.reload_allfiles()
 
     def open_path(self, p):
         self._load(p)
@@ -4144,10 +6444,14 @@ class App(_Base):
             return False
         self._stash()
         st = self._new_state(env, p, all_objs)
+        self.host = None
         self.docs.append(st)
         self.cur_doc = len(self.docs) - 1
         self._restore(st)
-        fr = ttk.Frame(self.dnb, height=1)
+        self._stale_hier()
+        if getattr(self, "preview", None) is not None:
+            self.preview.invalidate()
+        fr = os.path.basename(p)
         self.dnb.add(fr, text=os.path.basename(p))
         self.dnb.select(fr)
         self._refresh_view()
@@ -4188,19 +6492,14 @@ class App(_Base):
             nm = t.get("m_Name", "") or ""
         else:
             o = self.all_objs.get(pid)
-            pk = getattr(o, "peek_name", None) if o is not None else None
-            if pk:
-                try:
-                    nm = pk() or ""
-                except Exception:
-                    nm = ""
+            nm = _obj_name(o)
         self.names[pid] = nm
         return nm
 
     # ------------------------------------------------------------ asset list
     def _setup_types(self):
         counts = {}
-        for o in self.all_objs.values():
+        for o in self.host_objs.values():
             counts[o.type.name] = counts.get(o.type.name, 0) + 1
         vals = ["Semua tipe"] + ["%s (%d)" % (t, counts[t]) for t in sorted(counts)]
         self.cmb_type["values"] = vals
@@ -4221,11 +6520,12 @@ class App(_Base):
         tf = self.type_filter.get()
         tname = None if tf.startswith("Semua") else tf.rsplit(" (", 1)[0]
         rows = []
-        for pid, o in self.all_objs.items():
+        view = self._view()
+        for pid, o in view["all_objs"].items():
             tn = o.type.name
             if tname and tn != tname:
                 continue
-            nm = self.name_of(pid)
+            nm = self._peek_name(view, pid)
             if q and q not in nm.lower() and q not in tn.lower() and q not in str(pid):
                 continue
             rows.append((nm, tn, pid, getattr(o, "byte_size", 0) or 0))
@@ -4248,43 +6548,7 @@ class App(_Base):
         if self.all_type_filter.get() not in vals:
             self.all_type_filter.set("Semua tipe")
 
-    # ── Tab "Semua File" ─────────────────────────────────────────────────────
-
     def reload_allfiles(self):
-        """Refresh seluruh tab Semua File (file list kiri + asset list kanan)."""
-        if not hasattr(self, "alltree"):
-            return
-        self._rebuild_filetree()
-        self._reload_af_tree()
-
-    def _rebuild_filetree(self):
-        """Isi ulang panel kiri: daftar file terbuka ala ABE 'Files and Components'."""
-        if not hasattr(self, "filetree"):
-            return
-        self.filetree.delete(*self.filetree.get_children())
-        for di, d in enumerate(self.docs):
-            fn = os.path.basename(d["path"] or "") or "(tanpa nama)"
-            ext = os.path.splitext(fn)[1].lstrip(".") or "assets"
-            label = "%s (%s)" % (fn, ext)
-            self.filetree.insert("", "end", iid="f%d" % di,
-                                 text=label, values=(di + 1,))
-
-    def _on_filetree_select(self, event=None):
-        """Klik file di panel kiri → switch tab + tampilkan assetnya di kanan."""
-        sel = self.filetree.selection()
-        if not sel:
-            return
-        try:
-            di = int(sel[0][1:])   # "f0" → 0
-        except (ValueError, IndexError):
-            return
-        self._af_sel_di = di
-        if 0 <= di < len(self.docs):
-            self._select_doc(di)
-        self._reload_af_tree()
-
-    def _reload_af_tree(self):
-        """Isi asset list (panel kanan) sesuai file aktif di panel kiri."""
         if not hasattr(self, "alltree"):
             return
         self.alltree.delete(*self.alltree.get_children())
@@ -4293,12 +6557,8 @@ class App(_Base):
         q = self.all_search.get().strip().lower()
         tname = self.all_type_filter.get()
         tname = None if tname.startswith("Semua") else tname
-        di_filter = self._af_sel_di
-
         rows = []
         for di, d in enumerate(self.docs):
-            if di_filter is not None and di != di_filter:
-                continue
             fn = os.path.basename(d["path"] or "") or "(tanpa nama)"
             for pid, o in d["all_objs"].items():
                 tn = o.type.name
@@ -4308,14 +6568,13 @@ class App(_Base):
                 if q and q not in nm.lower() and q not in tn.lower() \
                         and q not in str(pid) and q not in fn.lower():
                     continue
-                sz = getattr(o, "byte_size", 0) or 0
-                rows.append((nm, tn, pid, sz, di))
-        rows.sort(key=lambda r: (r[4], r[2]))   # sort by file lalu path id
-        for nm, tn, pid, sz, di in rows[:5000]:
-            self.alltree.insert("", "end", iid="%d:%d" % (di, pid),
-                                values=(nm, tn, pid, sz))
+                rows.append((fn, nm, tn, pid, di))
+        rows.sort(key=lambda r: (r[0].lower(), r[1].lower()))
+        for fn, nm, tn, pid, di in rows[:5000]:
+            self.alltree.insert("", "end", iid="%d:%d" % (di, pid), values=(fn, nm, tn, pid))
         if len(rows) > 5000:
-            self.say("Daftar Semua File dipotong 5000 baris (pakai filter/cari).")
+            self.say("Daftar Semua File dipotong 5000 dari %d baris (pakai filter/cari)."
+                     % len(rows))
 
     def on_alltree_select(self, event=None):
         sel = self.alltree.selection()
@@ -4335,6 +6594,7 @@ class App(_Base):
     def on_atree_select(self, event=None):
         sel = self.atree.selection()
         if sel:
+            self._activate(self._view())
             self.show_object(int(sel[0]))
 
     def plugins_for(self, type_name):
@@ -4344,28 +6604,38 @@ class App(_Base):
         iid = self.atree.identify_row(event.y)
         if not iid:
             return
-        self.atree.selection_set(iid)
+        self._activate(self._view())
+        if iid not in self.atree.selection():
+            self.atree.selection_set(iid)
         tn = self.all_objs[int(iid)].type.name
         self.amenu.delete(0, "end")
         added = False
         for pl in self.plugins_for(tn):
             self.amenu.add_command(label="Import %s ke asset ini..." % pl.name,
                                    command=lambda pl=pl: self.plugin_import(pl))
-            self.amenu.add_command(label="Export %s..." % pl.name,
-                                   command=lambda pl=pl: self.plugin_export(pl))
+            if pl.can_export:
+                self.amenu.add_command(label="Export %s..." % pl.name,
+                                       command=lambda pl=pl: self.plugin_export(pl))
             added = True
         if tn == "Mesh":
             self.amenu.add_command(label="Cari pemakai mesh ini", command=self.find_users)
+            added = True
+        if tn == "Material":
+            self.amenu.add_command(label="Kloning Material (+ texture-nya)",
+                                   command=self.clone_material)
             added = True
         if added:
             self.amenu.add_separator()
         self.amenu.add_command(label="Import Raw ke asset ini...", command=self.import_raw)
         self.amenu.add_command(label="Export Raw...", command=self.export_raw)
+        self.amenu.add_separator()
+        self.amenu.add_command(label="Hapus asset terpilih (%d)..." % len(self.atree.selection()),
+                               command=self.delete_selected_assets)
         self.amenu.tk_popup(event.x_root, event.y_root)
 
     def _candidates(self):
         cands = []
-        sel = self.atree.selection()
+        sel = self.atree.selection() if self.host is None else ()
         if self.lnb.select() == str(self.tab_assets) and sel:
             cands.append(int(sel[0]))
         if self.cur_pid is not None:
@@ -4399,7 +6669,7 @@ class App(_Base):
 
     def import_options(self):
         w = tk.Toplevel(self)
-        w.title("Opsi import 3D (.obj/.dae)")
+        w.title("Opsi import OBJ")
         w.transient(self)
         w.resizable(False, False)
         f = ttk.Frame(w, padding=12)
@@ -4409,6 +6679,22 @@ class App(_Base):
         ttk.Checkbutton(f, text="Flip X (biar tidak mirror)", variable=self.flip_x
                         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Checkbutton(f, text="Flip V (kalau tekstur terbalik)", variable=self.flip_v
+                        ).grid(row=2, column=0, columnspan=2, sticky="w")
+        ttk.Button(f, text="OK", command=w.destroy).grid(row=3, column=1, sticky="e", pady=(10, 0))
+        w.grab_set()
+
+    def dae_options(self):
+        w = tk.Toplevel(self)
+        w.title("Opsi import DAE")
+        w.transient(self)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=12)
+        f.pack()
+        ttk.Label(f, text="Scale:").grid(row=0, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self.dae_scale, width=10).grid(row=0, column=1, sticky="w", padx=6)
+        ttk.Checkbutton(f, text="Flip X (biar tidak mirror)", variable=self.dae_flip_x
+                        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Checkbutton(f, text="Flip V (kalau tekstur terbalik)", variable=self.dae_flip_v
                         ).grid(row=2, column=0, columnspan=2, sticky="w")
         ttk.Label(f, text="Rotasi node DAE:").grid(row=3, column=0, columnspan=2, sticky="w",
                                                     pady=(10, 0))
@@ -4420,7 +6706,12 @@ class App(_Base):
                        "hasil import FBX dengan X=90). Kalau modelmu Z-up murni dan jadi\n"
                        "rebah, pakai 'Ikuti rotasi node'. Skala node tetap dipakai, posisi tidak."
                   ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Button(f, text="OK", command=w.destroy).grid(row=6, column=1, sticky="e", pady=(10, 0))
+        ttk.Checkbutton(f, text="Weighted normals (hitung ulang, bobot luas face)",
+                        variable=self.dae_weighted
+                        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Label(f, text="Sudut tajam (derajat):").grid(row=7, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self.dae_sharp, width=10).grid(row=7, column=1, sticky="w", padx=6)
+        ttk.Button(f, text="OK", command=w.destroy).grid(row=8, column=1, sticky="e", pady=(10, 0))
         w.grab_set()
 
     def texture_options(self):
@@ -4434,7 +6725,11 @@ class App(_Base):
         cmb = ttk.Combobox(f, textvariable=self.tex_format, values=tex_format_choices(),
                            state="readonly", width=26, height=20)
         cmb.grid(row=1, column=0, sticky="we", pady=(2, 8))
-        ttk.Checkbutton(f, text="Pertahankan jumlah mipmap asli", variable=self.tex_mips
+        ttk.Label(f, text="Kualitas encode ASTC (makin tinggi makin lambat):"
+                  ).grid(row=5, column=0, sticky="w", pady=(8, 0))
+        ttk.Combobox(f, textvariable=self.astc_q, values=list(ASTC_Q), state="readonly",
+                     width=26).grid(row=6, column=0, sticky="we")
+        ttk.Checkbutton(f, text="Pakai mipmap (centang = jumlah mipmap asli; kosong = tanpa mipmap)", variable=self.tex_mips
                         ).grid(row=2, column=0, sticky="w")
         ttk.Label(f, justify="left", foreground="#777777",
                   text="'(sama seperti asli)' = pakai format texture yang diganti; kalau gagal\n"
@@ -4442,7 +6737,7 @@ class App(_Base):
                        "dll) dipaksa; kalau encoder-nya tidak ada akan muncul error.\n"
                        "Format asli tiap texture tampil di label atas editor field."
                   ).grid(row=3, column=0, sticky="w", pady=(8, 0))
-        ttk.Button(f, text="OK", command=w.destroy).grid(row=4, column=0, sticky="e",
+        ttk.Button(f, text="OK", command=w.destroy).grid(row=7, column=0, sticky="e",
                                                          pady=(10, 0))
         w.grab_set()
 
@@ -4463,20 +6758,46 @@ class App(_Base):
 
     def import_selected(self):
         pl = self._plugin_of_current()
-        if pl:
+        if not pl:
+            return
+        pls = self.plugins_for(pl.type_name)
+        if len(pls) == 1:
             self.plugin_import(pl)
+            return
+        # beberapa plugin untuk tipe ini (mis. OBJ & DAE): pilih lewat ekstensi file
+        allext = " ".join("*" + e for p in pls for e in p.import_exts)
+        fts = [("Semua format didukung", allext)]
+        for p in pls:
+            fts += list(p.import_filetypes)
+        path = filedialog.askopenfilename(title="Pilih file untuk di-import ke %s"
+                                                % pl.type_name,
+                                          filetypes=fts + [("Semua file", "*.*")])
+        if not path:
+            return
+        ext = os.path.splitext(path)[1].lower()
+        chosen = next((p for p in pls if ext in p.import_exts), None)
+        if chosen is None:
+            messagebox.showerror("Format tidak dikenal",
+                                 "Tidak ada plugin untuk ekstensi %s." % ext)
+            return
+        self.plugin_import(chosen, path)
 
     def export_selected(self):
         pl = self._plugin_of_current()
-        if pl:
-            self.plugin_export(pl)
+        if not pl:
+            return
+        pl = next((p for p in self.plugins_for(pl.type_name) if p.can_export), None)
+        if pl is None:
+            messagebox.showinfo("Tidak ada export", "Belum ada plugin export untuk tipe ini.")
+            return
+        self.plugin_export(pl)
 
     def _after_import(self, o, new_name=None):
         pid = o.path_id
         self.tt_cache.pop(pid, None)
         self.tt_err.pop(pid, None)
         self.names.pop(pid, None)
-        if new_name and self.atree.exists(str(pid)):
+        if new_name and self.host is None and self.atree.exists(str(pid)):
             self.atree.set(str(pid), "name", new_name)
         if self.cur_pid == pid:
             self.show_object(pid)
@@ -4494,7 +6815,16 @@ class App(_Base):
         self.config(cursor="watch")
         self.update_idletasks()
         try:
-            new_name, msg = plugin.import_asset(self, o, path, True, confirm_target)
+            if isinstance(plugin, Texture2DPlugin):
+                if confirm_target and not self.ask(
+                        "Konfirmasi", "Import '%s' ke texture '%s' (#%d)?"
+                        % (os.path.basename(path), self.name_of(o.path_id), o.path_id)):
+                    return
+                new_name, msg = self.run_busy(
+                    "Meng-encode texture... (ASTC bisa lama)",
+                    lambda: plugin.import_asset(self, o, path, True, False))
+            else:
+                new_name, msg = plugin.import_asset(self, o, path, True, confirm_target)
         except UserCancel:
             return
         except Exception as e:
@@ -4702,6 +7032,94 @@ class App(_Base):
         self.say("Import folder selesai: %d berhasil, %d gagal, %d tidak cocok. "
                  "Jangan lupa Save." % (ok, fail, skip))
 
+    def delete_selected_assets(self, event=None):
+        if self.env is None:
+            return
+        self._activate(self._view())
+        pids = [int(i) for i in self.atree.selection()]
+        pids = [p for p in pids if p in self.all_objs]
+        if not pids:
+            return
+        if any(self.all_objs[p].type.name == "AssetBundle" for p in pids):
+            messagebox.showwarning("Hapus asset", "Objek AssetBundle tidak boleh dihapus.")
+            return
+        sfs = {id(self.all_objs[p].assets_file): self.all_objs[p].assets_file for p in pids}
+        if len(sfs) != 1:
+            messagebox.showwarning("Hapus asset", "Pilih asset dari satu file saja.")
+            return
+        target = next(iter(sfs.values()))
+
+        lines = ["%s  %s  #%d" % (self.all_objs[p].type.name, self.name_of(p), p)
+                 for p in pids[:10]]
+        if len(pids) > 10:
+            lines.append("... dan %d lagi" % (len(pids) - 10))
+        msg = "Hapus %d asset?\n\n%s\n\n" % (len(pids), "\n".join(lines))
+        self._stash()
+        if len(self._sfiles_of(self.all_objs)) > 1:
+            # all_objs dikunci per PathID saja, jadi nomor ulang bisa bentrok antar file
+            if not messagebox.askokcancel(
+                    "Hapus asset", msg + "Bundle ini berisi beberapa file, jadi Path ID "
+                    "tidak dinomori ulang."):
+                return
+            renumber = False
+        else:
+            ans = messagebox.askyesnocancel(
+                "Hapus asset", msg + "Rapikan Path ID (nomor ulang 1, 2, 3, ...)?\n\n"
+                "Ya = hapus + nomor ulang\nTidak = hapus saja, Path ID lain tetap\n\n"
+                "Awas: file LAIN yang merujuk ke file ini dan tidak sedang dibuka tidak "
+                "ikut diperbarui. Scene/game bisa rusak atau force close.")
+            if ans is None:
+                return
+            renumber = ans
+
+        others = [sf for d in self.docs for sf in d["sfiles"]]
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            mapping, touched = delete_assets(target, others, pids, renumber)
+        except Exception as e:
+            messagebox.showerror("Hapus gagal", str(e))
+            self.say("GAGAL hapus: %s" % e)
+            return
+        finally:
+            self.config(cursor="")
+
+        self.host = None
+        panel = getattr(self, "_mat_panel", None)      # undo lama memakai Path ID lama
+        if panel is not None and panel.winfo_exists():
+            panel.destroy()
+        self._mat_panel = None
+        for i, d in enumerate(self.docs):
+            if not any(sf in touched for sf in d["sfiles"]):
+                continue
+            d["dirty"] = True
+            for k in ("names", "tt_cache", "tt_err"):
+                d[k].clear()
+            if target in d["sfiles"]:
+                objs = d["all_objs"]                   # diubah di tempat
+                for p in pids:
+                    objs.pop(p, None)
+                moved = list(objs.values())
+                objs.clear()
+                objs.update({o.path_id: o for o in moved})
+                d["by_type"].clear()
+                for p, o in objs.items():
+                    d["by_type"].setdefault(o.type.name, set()).add(p)
+                d["go_info"].clear()
+                d["go_children"].clear()
+                d["go_roots"].clear()
+                d["history"].clear()
+                d["hier_ready"], d["cur_pid"], d["cur_item"] = False, None, None
+        self._restore(self.docs[self.cur_doc])
+        self.xhistory = []
+        self.preview.pid = None
+        self._refresh_view()
+        self._set_dirty(True)
+        self._setup_all_types()
+        self.reload_allfiles()
+        self.say("%d asset dihapus%s. Belum tersimpan, pakai Simpan."
+                 % (len(pids), " dan Path ID dirapikan" if renumber else ""))
+
     def find_users(self):
         o = self._selected_obj("Mesh")
         if o is None:
@@ -4731,7 +7149,8 @@ class App(_Base):
     # ------------------------------------------------------------ hierarki
     def on_ltab(self, event=None):
         sel = self.lnb.select()
-        if self.env is not None and sel == str(self.tab_hier) and not self.hier_ready:
+        if self.env is not None and sel == str(self.tab_hier) \
+                and (not self.hier_ready or not self.gtree.get_children()):
             self.reload_hier()
         if sel == str(self.tab_allfiles):
             self._setup_all_types()
@@ -4741,23 +7160,26 @@ class App(_Base):
         self.config(cursor="watch")
         self.update_idletasks()
         go_info, tf_go, tf_father, go_tf, tf_kids = {}, {}, {}, {}, {}
+        view = self._view()
+        objs = view["all_objs"]
         try:
-            for pid, o in self.all_objs.items():
+            for pid, o in objs.items():
                 tn = o.type.name
                 if tn == "GameObject":
                     try:
-                        t = self.tt(pid)
+                        t = self.tt_in(view, pid)
                         go_info[pid] = (t.get("m_Name", ""), bool(t.get("m_IsActive", True)))
                     except Exception:
                         go_info[pid] = ("(gagal baca)", True)
                 elif tn in ("Transform", "RectTransform"):
                     try:
-                        t = self.tt(pid)
+                        t = self.tt_in(view, pid)
                         g = t["m_GameObject"]["m_PathID"]
                         tf_go[pid] = g
                         go_tf[g] = pid
-                        tf_father[pid] = t["m_Father"]["m_PathID"]
-                        tf_kids[pid] = [c["m_PathID"] for c in t.get("m_Children", [])]
+                        fa = t["m_Father"]
+                        tf_father[pid] = fa["m_PathID"] if not fa.get("m_FileID") else 0
+                        tf_kids[pid] = list(t.get("m_Children", []))
                     except Exception:
                         pass
         finally:
@@ -4771,14 +7193,109 @@ class App(_Base):
                 children.setdefault(pg, []).append(g)
             else:
                 roots.append(g)
-        for pg, lst in children.items():
-            order = {}
-            for i, c in enumerate(tf_kids.get(go_tf.get(pg), [])):
-                order[tf_go.get(c)] = i
-            lst.sort(key=lambda g: order.get(g, 10 ** 9))
         roots.sort(key=lambda g: str(go_info[g][0]).lower())
+        # urutkan anak sesuai m_Children; anak di file LAIN (FileID != 0) ikut dimasukkan
+        for tfp, kids in tf_kids.items():
+            pg = tf_go.get(tfp)
+            if pg not in go_info:
+                continue
+            local, ordered = children.get(pg, []), []
+            for c in kids:
+                if c.get("m_FileID"):
+                    key = self._add_external_go(objs.get(tfp), c, go_info,
+                                                children, set(), 0)
+                else:
+                    key = tf_go.get(c.get("m_PathID"))
+                    if key not in local:
+                        key = None
+                if key is not None and key not in ordered:
+                    ordered.append(key)
+            ordered += [g for g in local if g not in ordered]
+            if ordered:
+                children[pg] = ordered
         self.go_info, self.go_children, self.go_roots = go_info, children, roots
         self.hier_ready = True
+
+    # ------------------------------------------- GameObject dari file lain
+    # Kunci negatif (mulai -2; -1 dipakai preview untuk "tanpa pemilik") -> (path file, PathID)
+    def _xkey(self, path, pid):
+        k = self._xrev.get((path, pid))
+        if k is None:
+            k = self._xrev[(path, pid)] = XKEY_BASE - len(self._xrev)
+            self._xnodes[k] = (path, pid)
+        return k
+
+    def go_ref(self, g):
+        """Kunci hierarki -> (objs, pid) GameObject-nya, atau None kalau file-nya tidak ada."""
+        if g not in self._xnodes:
+            objs = self.host_objs
+            return (objs, g) if g in objs else None
+        path, pid = self._xnodes.get(g, (None, 0))
+        di = self._find_doc_by_path(path) if path else None
+        if di is None or pid not in self.docs[di]["all_objs"]:
+            return None
+        return (self.docs[di]["all_objs"], pid)
+
+    def _add_external_go(self, src, ptr, go_info, children, seen, depth):
+        """Ikuti PPtr Transform anak (dibaca dari objek `src`) ke file lain. -> kunci atau None."""
+        fid, pid = ptr.get("m_FileID", 0), ptr.get("m_PathID", 0)
+        sf = getattr(src, "assets_file", None)
+        if sf is None or not pid or depth > 32:
+            return None
+        if fid == 0:
+            target = next((d for d in self.docs if d["all_objs"].get(src.path_id) is src), None)
+        else:
+            exts = list(sf.externals)
+            if not (1 <= fid <= len(exts)):
+                return None
+            path = str(getattr(exts[fid - 1], "path", "") or "")
+            di = self._resolve_ext(path)
+            if di is None:                  # file belum dibuka: tampilkan sebagai penanda
+                name = path.replace("\\", "/").rsplit("/", 1)[-1]
+                key = self._xkey("?" + name, pid)
+                go_info[key] = ("(belum dibuka: %s #%d)" % (name, pid), False)
+                return key
+            target = self.docs[di]
+        if target is None or target["all_objs"] is self.host_objs:
+            return None                     # menunjuk balik ke file aktif: sudah tampil
+        obj = target["all_objs"].get(pid)
+        if obj is None or (id(obj) in seen):
+            return None
+        seen.add(id(obj))
+        try:
+            tf = read_tree(obj)
+            gpid = tf["m_GameObject"]["m_PathID"]
+            go = read_tree(target["all_objs"][gpid])
+        except Exception:
+            return None
+        key = self._xkey(target["path"], gpid)
+        go_info[key] = ("%s  [%s]" % (go.get("m_Name", ""), os.path.basename(target["path"])),
+                        bool(go.get("m_IsActive", True)))
+        kids = [self._add_external_go(obj, c, go_info, children, seen, depth + 1)
+                for c in tf.get("m_Children", [])]
+        kids = [k for k in kids if k is not None]
+        if kids:
+            children[key] = kids
+        return key
+
+    def _open_external_go(self, event=None):
+        """Klik dua kali objek dari file yang BELUM dibuka: buka file-nya, hierarki tetap."""
+        iid = self.gtree.identify_row(event.y)
+        if not iid or int(iid) not in self._xnodes or self.go_ref(int(iid)) is not None:
+            return None
+        path = self._xnodes[int(iid)][0].lstrip("?")
+        view = self._view()
+        disk = self._find_on_disk(path, view["path"])
+        if not disk:
+            self.say("%s tidak ketemu di folder yang sama. Buka manual (Buka / drag & drop)."
+                     % os.path.basename(path))
+            return "break"
+        if self._load(disk, quiet=True):
+            view["hier_ready"] = False
+            self._return_to(view, view)
+            self.lnb.select(self.tab_hier)
+            self.reload_hier()
+        return "break"
 
     def _insert_go(self, g, parent, seen):
         if g in seen:
@@ -4786,14 +7303,15 @@ class App(_Base):
         seen.add(g)
         name, active = self.go_info[g]
         self.gtree.insert(parent, "end", iid=str(g), text=name or "(tanpa nama)",
-                          values=(g, "" if active else "nonaktif"))
+                          values=(self._xnodes[g][1] if g in self._xnodes else g,
+                                  "" if active else "nonaktif"))
         for c in self.go_children.get(g, []):
             self._insert_go(c, str(g), seen)
 
     def reload_hier(self):
         if self.env is None:
             return
-        self.cur_item = None
+        last = self.cur_item
         self.gtree.delete(*self.gtree.get_children())
         self.ctree.delete(*self.ctree.get_children())
         if not self.hier_ready:
@@ -4804,23 +7322,85 @@ class App(_Base):
                            if q in str(v[0]).lower())
             for _, g, (name, active) in items[:3000]:
                 self.gtree.insert("", "end", iid=str(g), text=name or "(tanpa nama)",
-                                  values=(g, "" if active else "nonaktif"))
+                                  values=(self._xnodes[g][1] if g in self._xnodes else g,
+                                          "" if active else "nonaktif"))
         else:
             seen = set()
             for r in self.go_roots:
                 self._insert_go(r, "", seen)
+        keep = [str(g) for g in self.multi_go if self.gtree.exists(str(g))]
+        if len(keep) > 1:
+            self.gtree.selection_set(keep)
+            for k in keep:
+                self.gtree.see(k)
+        elif last is not None and self.gtree.exists(str(last)):
+            self.gtree.selection_set(str(last))
+            self.gtree.see(str(last))
 
     def on_gtree_select(self, event=None):
-        sel = self.gtree.selection()
-        if sel:
-            self._select_item(int(sel[0]))
+        picked = [int(i) for i in self.gtree.selection()]
+        sel = [g for g in picked if self.go_ref(g) is not None]
+        if not sel:
+            if picked:
+                self.say("File pemilik objek ini belum dibuka. Klik dua kali untuk membukanya.")
+            return
+        focus = self.gtree.focus()
+        active = int(focus) if focus and int(focus) in sel else sel[-1]
+        multi = sel if len(sel) > 1 else []
+        changed = multi != self.multi_go
+        self.multi_go = multi
+        self._select_item(active)
+        if changed and self.preview is not None:
+            self.preview.set_object(self.cur_pid)
 
-    def _select_item(self, pid, comp=None, force=False):
-        if pid not in self.all_objs:
+    def _gtree_toggle(self, event):
+        iid = self.gtree.identify_row(event.y)
+        if iid:
+            self.gtree.selection_toggle(iid)
+            self.gtree.focus(iid)
+        return "break"
+
+    def pick_go(self, go, toggle=False):
+        """Klik di preview 3D. toggle (Shift) = tambah / keluarkan dari seleksi."""
+        cur = list(self.multi_go)
+        active = self.preview._selected_go
+        if not cur and active is not None:
+            cur = [active]
+        if not toggle or not cur:
+            if go == active and not self.multi_go:
+                return
+            self.multi_go = []
+            self.select_key(go)
             return
-        if not force and self.cur_item == pid and comp is None:
+        if go not in cur:
+            cur.append(go)
+        elif len(cur) > 1:
+            cur.remove(go)
+        active = go if go in cur else cur[-1]
+        self.lnb.select(self.tab_hier)
+        if self.gsearch.get() or not all(self.gtree.exists(str(g)) for g in cur):
+            self.gsearch.set("")
+            self.reload_hier()
+        cur = [g for g in cur if self.gtree.exists(str(g))]
+        if active not in cur:
             return
-        self.cur_item = pid
+        self.multi_go = cur if len(cur) > 1 else []
+        self.gtree.selection_set([str(g) for g in cur])
+        self.gtree.focus(str(active))
+        for g in cur:
+            self.gtree.see(str(g))
+        self._select_item(active, force=True)
+
+    def _select_item(self, key, comp=None, force=False):
+        """`key` = kunci hierarki; `comp` = PathID komponen di file pemilik objek itu."""
+        ref = self.go_ref(key)
+        if ref is None:
+            return
+        objs, pid = ref
+        if not force and self.cur_item == key and comp is None and objs is self.all_objs:
+            return
+        self._activate(self._doc_of(objs))
+        self.cur_item = key
         self.ctree.delete(*self.ctree.get_children())
         self._fill_components(pid)
         target = comp if comp is not None else pid
@@ -5289,20 +7869,90 @@ class App(_Base):
         self.say("Diedit: %s #%d  %s = %s  (Save untuk menyimpan ke file)"
                  % (self.all_objs[pid].type.name, pid,
                     ".".join(str(x) for x in path), self._fmt(new)))
+        if (self.all_objs[pid].type.name == "Material" and list(path) == ["m_Name"]
+                and isinstance(new, str) and new != old):
+            self._rename_material_textures(pid, tree, new)
+
+    def _rename_material_textures(self, mpid, mtree, new):
+        """Setelah material di-rename: _MainTex -> <nama>, _GlowTex -> <nama>_glow
+        (hanya kalau material punya slot-nya dan texture-nya ada)."""
+        mat = self.all_objs[mpid]
+        items = dict(texenv_items(mtree))
+        wanted = []                                   # (properti, nama texture baru)
+        main = "_MainTex" if "_MainTex" in items else main_prop(mtree)
+        if main in items:
+            wanted.append((main, new))
+        glow = next((n for n in items if n.lower() == "_glowtex"), None)
+        if glow:
+            wanted.append((glow, new + "_glow"))
+        plan, skip, seen = [], [], set()
+        for prop, nm in wanted:
+            ptr = items[prop].get("m_Texture") or {}
+            pid, fid = ptr.get("m_PathID", 0), ptr.get("m_FileID", 0)
+            if not pid:
+                continue
+            st = self.docs[self.cur_doc]
+            if fid:
+                exts = list(getattr(mat.assets_file, "externals", None) or [])
+                di = self._resolve_ext(str(exts[fid - 1].path)) if 1 <= fid <= len(exts) else None
+                if di is None:
+                    skip.append("%s (file texture belum terbuka)" % prop)
+                    continue
+                st = self.docs[di]
+            o = st["all_objs"].get(pid)
+            if o is None or o.type.name not in ("Texture2D", "Cubemap", "Texture2DArray") \
+                    or (id(st), pid) in seen:
+                continue
+            seen.add((id(st), pid))
+            try:
+                nm_old = read_tree(o).get("m_Name", "")
+            except Exception:
+                continue
+            if nm_old != nm:
+                plan.append((prop, st, o, nm_old, nm))
+        if not plan:
+            if skip:
+                self.say("Texture tidak diganti: " + "; ".join(skip))
+            return
+        if not messagebox.askyesno(
+                "Ganti nama texture juga?",
+                "Material di-rename jadi '%s'.\n\nTexture yang ikut diganti:\n%s%s\n\n"
+                "Catatan: kalau texture itu dipakai material lain, namanya ikut berubah di sana."
+                % (new, "\n".join("  %s: %s  ->  %s" % (pr, a, b) for pr, _s, _o, a, b in plan),
+                   ("\n\nDilewati: " + "; ".join(skip)) if skip else ""), parent=self):
+            return
+        for prop, st, o, _a, nm in plan:
+            t = read_tree(o)
+            t["m_Name"] = nm
+            o.save_typetree(t)
+            o.assets_file.mark_changed()
+            for k in ("names", "tt_cache", "tt_err"):
+                st[k].pop(o.path_id, None)
+            st["dirty"] = True
+            if st is self.docs[self.cur_doc]:
+                self.names.pop(o.path_id, None)
+                self.tt_cache.pop(o.path_id, None)
+                if self.host is None and self.atree.exists(str(o.path_id)):
+                    self.atree.set(str(o.path_id), "name", nm)
+        self._set_dirty(True)
+        self.say("Texture ikut di-rename: " + ", ".join(b for *_x, b in plan))
 
     def _after_edit(self, pid, tree):
         self.names.pop(pid, None)
         tn = self.all_objs[pid].type.name
         nm = tree.get("m_Name", "") if isinstance(tree, dict) else ""
-        if self.atree.exists(str(pid)):
+        if self.host is None and self.atree.exists(str(pid)):
             self.atree.set(str(pid), "name", nm)
         if tn == "GameObject":
             act = bool(tree.get("m_IsActive", True))
-            if pid in self.go_info:
-                self.go_info[pid] = (nm, act)
-            if self.gtree.exists(str(pid)):
-                self.gtree.item(str(pid), text=nm or "(tanpa nama)")
-                self.gtree.set(str(pid), "info", "" if act else "nonaktif")
+            key = self.key_of(pid)
+            if key is None:
+                return
+            label = nm if key == pid else "%s  [%s]" % (nm, os.path.basename(self.path))
+            self.go_info[key] = (label, act)
+            if self.gtree.exists(str(key)):
+                self.gtree.item(str(key), text=label or "(tanpa nama)")
+                self.gtree.set(str(key), "info", "" if act else "nonaktif")
         elif tn in ("Transform", "RectTransform"):
             self.hier_ready = False   # hierarki dibangun ulang saat tab dibuka lagi
 
@@ -5427,6 +8077,134 @@ class App(_Base):
             L[idx], L[j] = L[j], L[idx]
         self._mutate(lst, swap, tuple(lpath) + (j,), "Item [%d] dipindah ke [%d]" % (idx, j))
 
+    # -------------------------------------------------- deep-clone Material
+    def _clone_object(self, src, suffix="_copy", st=None):
+        """Salin satu objek Unity ke PathID baru di file (tab) yang sama dengan `src`.
+        `st` = state doc pemilik src (default: file aktif).  -> (obj baru, tree baru)."""
+        st = st or self.docs[self.cur_doc]
+        objs = st["all_objs"]
+        sf = src.assets_file
+        new_pid = max(max(sf.objects.keys(), default=0), max(objs.keys(), default=0)) + 1
+        new = copy.copy(src)               # ObjectReader (reader dibagi, data diisi sendiri)
+        new.path_id = new_pid
+        new.data = raw_bytes(src)          # versi terkini (sudah termasuk edit)
+        tree = copy.deepcopy(read_tree(src))
+        nm = tree.get("m_Name", "") if isinstance(tree, dict) else ""
+        if isinstance(tree, dict) and "m_Name" in tree:
+            tree["m_Name"] = (nm + suffix) if nm else suffix.lstrip("_")
+        sf.objects[new_pid] = new          # NOTE: sf.objects itu dict {path_id: obj}
+        objs[new_pid] = new
+        st["by_type"].setdefault(src.type.name, set()).add(new_pid)
+        new.save_typetree(tree)            # tulis nama baru (+ mark_changed)
+        sf.mark_changed()
+        for k in ("names", "tt_cache", "tt_err"):
+            st[k].pop(new_pid, None)
+        return new, tree
+
+    @staticmethod
+    def _texenv_values(tree):
+        """Semua dict slot di m_SavedProperties.m_TexEnvs (list pair atau dict)."""
+        try:
+            envs = tree["m_SavedProperties"]["m_TexEnvs"]
+        except (KeyError, TypeError):
+            return []
+        out = []
+        if isinstance(envs, dict):
+            out = list(envs.values())
+        else:
+            for slot in (envs or []):
+                if isinstance(slot, dict):
+                    v = slot.get("second", slot.get("Value"))
+                elif isinstance(slot, (list, tuple)) and len(slot) >= 2:
+                    v = slot[1]
+                else:
+                    v = None
+                if isinstance(v, dict):
+                    out.append(v)
+        return out
+
+    def clone_material(self):
+        """Klik sekali: Material terpilih + semua Texture2D lokal yang dipakainya
+        disalin ke PathID baru (otomatis), slot texture di material baru diarahkan
+        ke texture salinan. Texture yang dipakai beberapa slot di-clone sekali saja."""
+        if self.env is None:
+            messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
+            return
+        mat_obj = self.all_objs.get(self.cur_pid)
+        if mat_obj is None or mat_obj.type.name != "Material":
+            messagebox.showinfo("Pilih Material",
+                                "Pilih dulu asset bertipe Material (di Asset List, atau "
+                                "klik Material di panel Komponen/Terkait).")
+            return
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            orig_name = self.name_of(self.cur_pid)
+            new_mat, new_tree = self._clone_object(mat_obj)
+            tex_map, skipped, touched = {}, [], set()
+            mat_pid = mat_obj.path_id
+            slots = [sl for sl in self._texenv_values(new_tree)
+                     if isinstance(sl.get("m_Texture"), dict)
+                     and sl["m_Texture"].get("m_PathID", 0)]
+            # texture di file lain belum terbuka? buka otomatis dari folder yang sama
+            if any(sl["m_Texture"].get("m_FileID", 0) != 0 and
+                   (self._ext_info(sl["m_Texture"]["m_FileID"], mat_pid) or (None, None))[1]
+                   is None for sl in slots):
+                self.open_missing_deps(silent=True)
+            for slot in slots:
+                ptr = slot["m_Texture"]
+                tpid, fid = ptr["m_PathID"], ptr.get("m_FileID", 0)
+                key = (fid, tpid)
+                if key not in tex_map:
+                    if fid == 0:
+                        di = self.cur_doc
+                    else:
+                        info = self._ext_info(fid, mat_pid)
+                        di = info[1] if info else None
+                        if di is None:
+                            skipped.append("#%d (file %s belum terbuka)" % (
+                                tpid, os.path.basename(info[0].replace("\\", "/")) if info
+                                else "FileID %d" % fid))
+                            continue
+                    st = self.docs[di]
+                    tobj = st["all_objs"].get(tpid)
+                    if tobj is None or tobj.type.name != "Texture2D":
+                        skipped.append("#%d (bukan Texture2D / tidak ada)" % tpid)
+                        continue
+                    try:
+                        ntex, _ = self._clone_object(tobj, st=st)
+                    except Exception as e:
+                        skipped.append("#%d (%s)" % (tpid, e))
+                        continue
+                    tex_map[key] = ntex.path_id
+                    if di != self.cur_doc:
+                        st["dirty"] = True
+                        touched.add(os.path.basename(st["path"] or ""))
+                ptr["m_PathID"] = tex_map[key]     # FileID tetap, PathID ke salinan
+            new_mat.save_typetree(new_tree)
+        except Exception as e:
+            messagebox.showerror("Kloning Material gagal", str(e))
+            self.say("GAGAL kloning material: %s" % e)
+            return
+        finally:
+            self.config(cursor="")
+
+        self._set_dirty(True)
+        self._setup_types()
+        self.reload_assets()
+        self.reload_allfiles()
+        self.show_object(new_mat.path_id)
+        if self.host is None and self.atree.exists(str(new_mat.path_id)):
+            self.atree.selection_set(str(new_mat.path_id))
+            self.atree.see(str(new_mat.path_id))
+        self._refresh_tabs()
+        self.say("Kloning: Material '%s' -> #%d '%s_copy' + %d texture ikut di-clone%s. "
+                 "Jangan lupa Save All." % (
+                     orig_name, new_mat.path_id, orig_name, len(tex_map),
+                     (" (juga ditambah di file: %s)" % ", ".join(sorted(touched))) if touched else ""))
+        if skipped:
+            self.say("Texture TIDAK ikut di-clone: " + "; ".join(skipped))
+
     # --------------------------------------------------------- navigasi PPtr
     def follow_ptr(self):
         sel = self.props.selection()
@@ -5477,15 +8255,22 @@ class App(_Base):
             except Exception:
                 pass
         if go is not None:
+            key = self.key_of(go)
+            if key is None:                  # bukan bagian scene yang tampil: pindah tampilan
+                self._select_doc(self.cur_doc)
+                key = go
             self.lnb.select(self.tab_hier)
-            if not self.hier_ready or self.gsearch.get():
+            if not self.hier_ready or self.gsearch.get() or not self.gtree.get_children():
                 self.gsearch.set("")
                 self.reload_hier()
-            if self.gtree.exists(str(go)):
-                self.gtree.selection_set(str(go))
-                self.gtree.see(str(go))
-            self._select_item(go, comp=(pid if pid != go else None), force=True)
+            if self.gtree.exists(str(key)):
+                self.gtree.selection_set(str(key))
+                self.gtree.focus(str(key))
+                self.gtree.see(str(key))
+            self._select_item(key, comp=(pid if pid != go else None), force=True)
         else:
+            if self.host is not None:        # Mesh/Material dll: tampilkan file pemiliknya
+                self._select_doc(self.cur_doc)
             self.lnb.select(self.tab_assets)
             self.search.set("")
             self.type_filter.set("Semua tipe")
@@ -5532,13 +8317,7 @@ class App(_Base):
         if isinstance(t, dict):
             nm = t.get("m_Name", "") or ""
         else:
-            o = st["all_objs"].get(pid)
-            pk = getattr(o, "peek_name", None) if o is not None else None
-            if pk:
-                try:
-                    nm = pk() or ""
-                except Exception:
-                    nm = ""
+            nm = _obj_name(st["all_objs"].get(pid))
         names[pid] = nm
         return nm
 
@@ -5648,7 +8427,7 @@ class App(_Base):
             if self._load(f, quiet=True):
                 ok += 1
         if len(self.docs) > start:
-            self._select_doc(start)
+            self.sort_docs()
         self.say("Open folder selesai: %d dari %d file terbuka." % (ok, len(files)))
 
     def open_missing_deps(self, silent=False):
@@ -5657,7 +8436,7 @@ class App(_Base):
             if not silent:
                 messagebox.showinfo("Belum ada file", "Buka atau drop file dulu.")
             return 0
-        back, base_path = self.cur_doc, self.path
+        view, edit, base_path = self._view(), self.docs[self.cur_doc], self.path
         todo = []
         for sf in self.sfiles:
             for ext in list(getattr(sf, "externals", None) or []):
@@ -5670,8 +8449,9 @@ class App(_Base):
         for f in todo:
             if self._load(f, quiet=True):
                 n += 1
-        if 0 <= back < len(self.docs):
-            self._select_doc(back)
+        if n:
+            view["hier_ready"] = False
+            self._return_to(view, edit)
         self.say("Dependency dibuka otomatis: %d file%s." % (
             n, "" if todo else " (tidak ada yang ditemukan di folder yang sama)"))
         return n
@@ -5770,10 +8550,8 @@ class App(_Base):
             new = copy.copy(exts[-1])
         else:
             from UnityPy.files.SerializedFile import FileIdentifier
-            try:
-                new = FileIdentifier(sf.header)
-            except TypeError:
-                new = FileIdentifier()
+            new = FileIdentifier.__new__(FileIdentifier)    # konstruktornya butuh reader
+            new.temp_empty, new.guid, new.type = "", bytes(16), 0
         new.path = path
         g = getattr(new, "guid", None)
         if isinstance(g, (bytes, bytearray)):
@@ -5939,45 +8717,59 @@ class App(_Base):
         w.grab_set()
 
     # ----------------------------------------------------------------- Save
-    def _write(self, out):
-        data = self.env.file.save()
-        with open(out, "wb") as f:
+    def _write(self, out, env=None):
+        data = (env or self.env).file.save()
+        tmp = out + ".tmp"            # tulis dulu ke file sementara, baru ditukar
+        with open(tmp, "wb") as f:
             f.write(data)
+        os.replace(tmp, out)
+
+    def _save_docs(self, docs):
+        """Simpan doc-doc ini tanpa mengubah file / hierarki yang sedang tampil."""
+        ok = True
+        for d in docs:
+            path = d["path"]
+            try:
+                if not os.path.exists(path + ".bak"):
+                    shutil.copy2(path, path + ".bak")
+                    self.say("Backup dibuat: %s.bak" % path)
+                self._write(path, d["env"])
+            except Exception as e:
+                messagebox.showerror("Save gagal", "%s\n\n%s" % (path, e))
+                self.say("GAGAL save: %s" % e)
+                ok = False
+                continue
+            d["dirty"] = False
+            d.pop("via_hier", None)
+            if d["all_objs"] is self.all_objs:
+                self.dirty = False
+            self.say("Tersimpan: %s" % path)
+        self._usage_cache = None
+        self._refresh_tabs()
+        self._update_title()
+        return ok
 
     def save(self):
         if self.env is None:
             return False
+        self._stash()
+        cur = self.docs[self.cur_doc]
+        # file lain yang diedit lewat hierarki ikut tersimpan
+        extra = [d for d in self.docs if d.get("via_hier") and d["dirty"]]
+        if extra:
+            return self._save_docs(extra + ([cur] if cur["dirty"] and cur not in extra else []))
         if not self.dirty and not messagebox.askyesno("Save",
                                                       "Belum ada perubahan. Tetap simpan?"):
             return False
-        bak = self.path + ".bak"
-        try:
-            if not os.path.exists(bak):
-                shutil.copy2(self.path, bak)
-                self.say("Backup dibuat: %s" % bak)
-            self._write(self.path)
-        except Exception as e:
-            messagebox.showerror("Save gagal", str(e))
-            self.say("GAGAL save: %s" % e)
-            return False
-        self._set_dirty(False)
-        self.say("Tersimpan: %s" % self.path)
-        return True
+        return self._save_docs([cur])
 
     def save_all(self):
         self._stash()
-        todo = [i for i, d in enumerate(self.docs) if d["dirty"]]
+        todo = [d for d in self.docs if d["dirty"]]
         if not todo:
             self.say("Tidak ada file yang berubah.")
             return True
-        back = self.cur_doc
-        ok = True
-        for i in todo:
-            self._select_doc(i)
-            if not self.save():
-                ok = False
-        self._select_doc(back)
-        return ok
+        return self._save_docs(todo)
 
     def save_as(self):
         if self.env is None:
@@ -5995,16 +8787,47 @@ class App(_Base):
         self.say("Tersimpan: %s" % p)
         return True
 
+    def ask_save_changes(self, name):
+        """Dialog 3 tombol yang jelas. Return 'save' / 'discard' / 'cancel'.
+        Fokus awal di 'Batal', jadi Enter/Spasi tidak sengaja menyimpan."""
+        res = {"v": "cancel"}
+        dlg = tk.Toplevel(self)
+        dlg.title("Perubahan belum disimpan")
+        dlg.transient(self)
+        dlg.resizable(False, False)
+        ttk.Label(dlg, text="%s punya perubahan yang belum disimpan." % name,
+                  padding=(16, 14, 16, 8)).pack()
+
+        def done(v):
+            res["v"] = v
+            dlg.destroy()
+
+        bf = ttk.Frame(dlg, padding=(16, 4, 16, 14))
+        bf.pack()
+        ttk.Button(bf, text="Simpan", command=lambda: done("save")).pack(side="left", padx=3)
+        ttk.Button(bf, text="Jangan simpan", command=lambda: done("discard")).pack(side="left", padx=3)
+        cancel = ttk.Button(bf, text="Batal", command=lambda: done("cancel"))
+        cancel.pack(side="left", padx=3)
+        dlg.protocol("WM_DELETE_WINDOW", lambda: done("cancel"))
+        dlg.bind("<Escape>", lambda e: done("cancel"))
+        dlg.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - dlg.winfo_width()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - dlg.winfo_height()) // 3
+        dlg.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
+        dlg.grab_set()
+        cancel.focus_set()
+        dlg.wait_window()
+        return res["v"]
+
     def confirm_discard(self):
         if not self.dirty:
             return True
-        r = messagebox.askyesnocancel(
-            "Perubahan belum disimpan",
-            "Simpan perubahan di %s dulu?" % os.path.basename(self.path or ""))
-        if r is None:
+        r = self.ask_save_changes(os.path.basename(self.path or "file ini"))
+        if r == "cancel":
             return False
-        if r:
-            return self.save()
+        if r == "save":
+            self._stash()
+            return self._save_docs([self.docs[self.cur_doc]])
         return True
 
     def on_close(self):

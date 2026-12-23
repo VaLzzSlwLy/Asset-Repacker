@@ -1,1 +1,74 @@
-A Unity asset bundle viewer and editor with an ABE-inspired interface. Features include multi-file tabs, asset list with type filtering, scene hierarchy, 3D mesh preview (GPU via ModernGL + software fallback), texture preview, field editor with PPtr navigation, drag & drop, and an extensible plugin system for custom import/export formats.
+# Asset Repacker
+
+Editor asset Unity berbasis Python (Tkinter + UnityPy). Lihat, edit, import, dan export isi file `.assets` / `.bundle` langsung dari satu aplikasi, lengkap dengan preview 3D.
+
+## Fitur
+
+**File**
+- Buka banyak file sekaligus dalam bentuk tab, atau satu folder penuh
+- Drag & drop
+- Kelola dependency antar file dan buka dependency yang belum terbuka
+- Backup `.bak` otomatis sebelum file asli ditimpa
+
+**Asset**
+- Daftar asset (Name, Type, Path ID, Size) dengan filter tipe dan pencarian di semua file terbuka
+- Hierarki GameObject beserta komponennya
+- Editor field: edit nilai, ikuti PPtr, tambah, duplikat, hapus, dan urutkan item array
+- Kloning Material beserta texture-nya
+- Hapus asset, dan cari pemakai sebuah mesh
+
+**Import / Export**
+
+| Tipe | Import | Export |
+|---|---|---|
+| Texture2D | png, jpg, jpeg, bmp, tga, tif, tiff, webp | Ya |
+| Mesh | obj, dae (COLLADA) | obj |
+| Raw (`.dat`) | Ya | Ya |
+
+Import/export massal dari folder juga tersedia.
+
+**Preview**
+- Preview 3D dan texture
+- Gizmo ala Blender: `W` geser, `E` putar, `R` skala, `Ctrl+Z` undo
+
+## Instalasi
+
+Butuh Python 3.
+
+```bash
+pip install UnityPy tkinterdnd2 numpy pillow moderngl
+python all.py
+```
+
+`tkinterdnd2` (drag & drop) dan `moderngl` (renderer GPU) bersifat opsional.
+
+## Build ke .exe (Windows)
+
+Jalankan `build.bat`. Hasilnya ada di `dist\AssetRepacker.exe`.
+
+## Shortcut
+
+| Tombol | Fungsi |
+|---|---|
+| `Ctrl+O` | Buka file |
+| `Ctrl+S` | Simpan |
+| `Ctrl+W` | Tutup file |
+| `Ctrl+F` | Cari di semua file terbuka |
+| `Delete` | Hapus asset atau item terpilih |
+
+## Plugin
+
+Taruh file `.py` di folder `plugins/` di samping `all.py` (atau di samping `.exe`). Setiap file harus punya daftar `PLUGINS = [...]` berisi turunan class `Plugin`. Contoh lengkapnya ada di bagian atas `all.py`.
+
+> Plugin adalah kode Python yang langsung dijalankan. Pakai hanya plugin dari sumber yang kamu percaya.
+
+## Catatan
+
+- Export ke `.dae` belum didukung.
+- Simpan salinan file asli sebelum mengedit.
+- Gunakan hanya pada asset yang memang boleh kamu modifikasi.
+- Proyek ini tidak berafiliasi dengan Unity Technologies.
+
+## Kredit
+
+Dibangun dengan [UnityPy](https://github.com/K0lb3/UnityPy).

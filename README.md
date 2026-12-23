@@ -69,6 +69,12 @@ Taruh file `.py` di folder `plugins/` di samping `all.py` (atau di samping `.exe
 - Gunakan hanya pada asset yang memang boleh kamu modifikasi.
 - Proyek ini tidak berafiliasi dengan Unity Technologies.
 
+## Dibuat dengan bantuan AI
+
+Jujur saja: proyek ini dikerjakan dengan banyak bantuan AI. Ide, kebutuhan fitur, dan arah pengembangan dari saya, sedangkan sebagian besar kode ditulis oleh AI. README, script build, dan ikon dibuat dengan Claude (Anthropic).
+
+Kalau ketemu bug, silakan buka Issue.
+
 ## Kredit
 
 Dibangun dengan [UnityPy](https://github.com/K0lb3/UnityPy).
